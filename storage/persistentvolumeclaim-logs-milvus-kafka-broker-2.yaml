@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  finalizers:
+  - kubernetes.io/pvc-protection
+  labels:
+    app.kubernetes.io/component: broker
+    app.kubernetes.io/instance: milvus
+    app.kubernetes.io/name: kafka
+  name: logs-milvus-kafka-broker-2
+  namespace: suse-private-ai
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 8Gi
+  storageClassName: local-path
+  volumeMode: Filesystem

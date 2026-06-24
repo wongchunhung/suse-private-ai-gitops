@@ -1,0 +1,25 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  annotations:
+    helm.sh/resource-policy: keep
+    meta.helm.sh/release-name: milvus
+    meta.helm.sh/release-namespace: suse-private-ai
+  finalizers:
+  - kubernetes.io/pvc-protection
+  labels:
+    app.kubernetes.io/instance: milvus
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: milvus
+    app.kubernetes.io/version: 2.6.18
+    helm.sh/chart: milvus-5.0.22
+  name: milvus
+  namespace: suse-private-ai
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 50Gi
+  storageClassName: local-path
+  volumeMode: Filesystem

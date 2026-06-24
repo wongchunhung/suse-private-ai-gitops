@@ -1,0 +1,35 @@
+apiVersion: v1
+data:
+  airflow.cfg: "[celery]\nflower_url_prefix = \nsync_parallelism = 0\nworker_concurrency\
+    \ = 16\n\n[celery_kubernetes_executor]\nkubernetes_queue = kubernetes\n\n[core]\n\
+    auth_manager = airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager\n\
+    dags_folder = /opt/airflow/dags\nexecution_api_server_url = http://airflow-api-server:8080/execution/\n\
+    executor = LocalExecutor\nload_examples = False\n\n[dag_processor]\ndag_bundle_config_list\
+    \ = [{\"classpath\":\"airflow.dag_processing.bundles.local.LocalDagBundle\",\"\
+    kwargs\":{},\"name\":\"dags-folder\"}]\n\n[elasticsearch]\njson_format = True\n\
+    log_id_template = {dag_id}-{task_id}-{run_id}-{map_index}-{try_number}\n\n[elasticsearch_configs]\n\
+    max_retries = 3\nretry_timeout = True\ntimeout = 30\n\n[fab]\nenable_proxy_fix\
+    \ = True\n\n[kerberos]\nccache = /var/kerberos-ccache/cache\nkeytab = /etc/airflow.keytab\n\
+    principal = airflow@FOO.COM\nreinit_frequency = 3600\n\n[kubernetes_executor]\n\
+    multi_namespace_mode = False\nnamespace = suse-private-ai\npod_template_file =\
+    \ /opt/airflow/pod_templates/pod_template_file.yaml\nworker_container_repository\
+    \ = containers/apache-airflow\nworker_container_tag = 3.2.1-7.20\n\n[logging]\n\
+    colored_console_log = False\nremote_logging = False\n\n[metrics]\nstatsd_host\
+    \ = airflow-statsd\nstatsd_on = False\nstatsd_port = 9125\nstatsd_prefix = airflow\n\
+    \n[scheduler]\nstandalone_dag_processor = True\n\n[webserver]\nenable_proxy_fix\
+    \ = True"
+  airflow_local_settings.py: ''
+kind: ConfigMap
+metadata:
+  annotations:
+    meta.helm.sh/release-name: airflow
+    meta.helm.sh/release-namespace: suse-private-ai
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    chart: apache-airflow-1.21.0
+    component: config
+    heritage: Helm
+    release: airflow
+    tier: airflow
+  name: airflow-config
+  namespace: suse-private-ai

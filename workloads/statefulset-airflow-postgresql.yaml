@@ -1,0 +1,146 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  annotations:
+    meta.helm.sh/release-name: airflow
+    meta.helm.sh/release-namespace: suse-private-ai
+  labels:
+    app.kubernetes.io/component: postgresql
+    app.kubernetes.io/instance: airflow
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: postgresql
+    helm.sh/chart: postgresql-0.5.7
+  name: airflow-postgresql
+  namespace: suse-private-ai
+spec:
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  podManagementPolicy: Parallel
+  replicas: 1
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: postgresql
+      app.kubernetes.io/instance: airflow
+      app.kubernetes.io/name: postgresql
+  serviceName: airflow-postgresql-headless
+  template:
+    metadata:
+      annotations:
+        kubectl.kubernetes.io/default-container: postgresql
+      labels:
+        app.kubernetes.io/component: postgresql
+        app.kubernetes.io/instance: airflow
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: postgresql
+        helm.sh/chart: postgresql-0.5.7
+    spec:
+      containers:
+      - command:
+        - /bin/bash
+        - -ec
+        - 'exec /mnt/postgresql/scripts/postgresql-entrypoint.sh
+
+          '
+        env:
+        - name: _POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: postgresPassword
+              name: airflow-postgresql
+        - name: _POSTGRES_REPLICATION_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: replicationPassword
+              name: airflow-postgresql
+        - name: PGDATA
+          value: /mnt/postgresql/data/pgdata
+        - name: PGPASSWORD
+          value: $(_POSTGRES_PASSWORD)
+        - name: PGPORT
+          value: '5432'
+        - name: PGUSER
+          value: postgres
+        - name: _FQDN_CLUSTER_PREFIX
+          value: airflow-postgresql-headless.suse-private-ai.svc.cluster.local
+        - name: _POSTGRES_CLUSTER_APPLICATION_NAME
+          value: walreceiver
+        - name: _POSTGRES_PRIMARY_HOST
+          value: airflow-postgresql-0.airflow-postgresql-headless.suse-private-ai.svc.cluster.local
+        - name: _POSTGRES_REPLICATION_USERNAME
+          value: replication
+        - name: _POSTGRES_REPLICA_TO_PRIMARY_CLONE_ATTEMPTS
+          value: '60'
+        - name: _POSTGRES_REPLICA_TO_PRIMARY_CONNECTION_ATTEMPTS
+          value: '30'
+        image: dp.apps.rancher.io/containers/postgresql:18.4-10.1
+        imagePullPolicy: IfNotPresent
+        livenessProbe:
+          exec:
+            command:
+            - /mnt/postgresql/scripts/postgresql-liveness-check.sh
+          failureThreshold: 5
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          successThreshold: 1
+          timeoutSeconds: 5
+        name: postgresql
+        ports:
+        - containerPort: 5432
+          name: postgresql
+          protocol: TCP
+        readinessProbe:
+          exec:
+            command:
+            - /mnt/postgresql/scripts/postgresql-readiness-check.sh
+          failureThreshold: 5
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          successThreshold: 1
+          timeoutSeconds: 5
+        resources: {}
+        securityContext:
+          allowPrivilegeEscalation: false
+          runAsNonRoot: true
+          runAsUser: 1000
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /mnt/postgresql/data
+          name: data
+        - mountPath: /mnt/postgresql/scripts
+          name: scripts
+          readOnly: true
+      dnsPolicy: ClusterFirst
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      securityContext: {}
+      serviceAccount: default
+      serviceAccountName: default
+      terminationGracePeriodSeconds: 30
+      volumes:
+      - configMap:
+          defaultMode: 288
+          name: airflow-postgresql
+        name: conf
+      - configMap:
+          defaultMode: 360
+          name: airflow-postgresql-scripts
+        name: scripts
+  updateStrategy:
+    type: RollingUpdate
+  volumeClaimTemplates:
+  - apiVersion: v1
+    kind: PersistentVolumeClaim
+    metadata:
+      name: data
+    spec:
+      accessModes:
+      - ReadWriteOnce
+      resources:
+        requests:
+          storage: 8Gi
+      volumeMode: Filesystem
+    status:
+      phase: Pending

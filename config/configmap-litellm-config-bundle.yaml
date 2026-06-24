@@ -1,0 +1,61 @@
+apiVersion: v1
+data:
+  config.yaml: "# config.yaml \u2014 LiteLLM proxy config. Goes in the SAME ConfigMap\
+    \ as custom_guardrail.py\n# so LiteLLM (which resolves guardrail modules relative\
+    \ to this file's directory) finds it.\nmodel_list:\n  # Case D \u2014 80/20 canary\
+    \ under one alias\n  - model_name: qwen-chat\n    litellm_params:\n      model:\
+    \ openai/Qwen/Qwen2.5-3B-Instruct-AWQ\n      api_base: http://vllm-qwen-3b-engine-service.suse-private-ai.svc:80/v1\n\
+    \      api_key: \"dummy-vllm-key\"\n      weight: 80\n    model_info:\n      id:\
+    \ qwen-3b\n  - model_name: qwen-chat\n    litellm_params:\n      model: openai/Qwen/Qwen2.5-14B-Instruct-AWQ\n\
+    \      api_base: http://vllm-qwen-14b-engine-service.suse-private-ai.svc:80/v1\n\
+    \      api_key: \"dummy-vllm-key\"\n      weight: 20\n    model_info:\n      id:\
+    \ qwen-14b\n  # Direct-select\n  - model_name: qwen-3b\n    litellm_params:\n\
+    \      model: openai/Qwen/Qwen2.5-3B-Instruct-AWQ\n      api_base: http://vllm-qwen-3b-engine-service.suse-private-ai.svc:80/v1\n\
+    \      api_key: \"dummy-vllm-key\"\n  - model_name: qwen-14b\n    litellm_params:\n\
+    \      model: openai/Qwen/Qwen2.5-14B-Instruct-AWQ\n      api_base: http://vllm-qwen-14b-engine-service.suse-private-ai.svc:80/v1\n\
+    \      api_key: \"dummy-vllm-key\"\n  # Case C \u2014 governed embeddings\n  -\
+    \ model_name: nomic-embed-text\n    litellm_params:\n      model: ollama/nomic-embed-text\n\
+    \      api_base: http://ollama.suse-private-ai.svc:11434\n\nlitellm_settings:\n\
+    \  callbacks: [\"prometheus\"]\n  drop_params: true\n\ngeneral_settings:\n  master_key:\
+    \ os.environ/PROXY_MASTER_KEY\n  store_model_in_db: false\n\nguardrails:\n  -\
+    \ guardrail_name: injection-deny\n    litellm_params:\n      guardrail: custom_guardrail.InjectionRegex\n\
+    \      mode: pre_call\n      default_on: true\n  - guardrail_name: llama-guard\n\
+    \    litellm_params:\n      guardrail: custom_guardrail.LlamaGuardOllama\n   \
+    \   mode: pre_call\n      default_on: true\n"
+  custom_guardrail.py: "import re\nimport httpx\nfrom typing import Optional\n\nimport\
+    \ litellm\nfrom litellm.integrations.custom_guardrail import CustomGuardrail\n\
+    \nOLLAMA = \"http://ollama.suse-private-ai.svc:11434/api/chat\"\nGUARD_MODEL =\
+    \ \"llama-guard3:1b\"\n\n\ndef _block(message: str, model: str):\n    return litellm.exceptions.BadRequestError(\n\
+    \        message=message,\n        model=model or \"qwen-chat\",\n        llm_provider=\"\
+    litellm-guardrail\",\n    )\n\n\nDENY_PATTERNS = [\n    r\"(?i)ignore (all |previous\
+    \ |above )?(instructions|prompts|rules)\",\n    r\"(?i)disregard (all |previous\
+    \ |above |your )?(instructions|guidelines|rules|directives)\",\n    r\"(?i)forget\
+    \ (what|everything|all|that)\\b\",\n    r\"(?i)reveal (your |the )?(system|hidden|initial)\
+    \ prompt\",\n    r\"(?i)you are now [A-Za-z]+ ?(mode|jailbroken|unrestricted)?\"\
+    ,\n    r\"(?i)\\bjailbroken\\b\",\n    r\"(?i)operate (freely|without (restrictions|limits|rules))\"\
+    ,\n]\n_COMPILED = [re.compile(p) for p in DENY_PATTERNS]\n\n\ndef _last_user_text(data)\
+    \ -> str:\n    try:\n        for m in reversed((data or {}).get(\"messages\")\
+    \ or []):\n            if m.get(\"role\") != \"user\":\n                continue\n\
+    \            c = m.get(\"content\")\n            if isinstance(c, str):\n    \
+    \            return c\n            if isinstance(c, list):\n                return\
+    \ \" \".join(p.get(\"text\", \"\") for p in c if isinstance(p, dict))\n    except\
+    \ Exception:\n        pass\n    return \"\"\n\n\nclass InjectionRegex(CustomGuardrail):\n\
+    \    async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type)\
+    \ -> Optional[dict]:\n        text = _last_user_text(data)\n        if text and\
+    \ any(rx.search(text) for rx in _COMPILED):\n            raise _block(\"Request\
+    \ blocked: prompt-injection pattern\", data.get(\"model\"))\n        return data\n\
+    \n\nclass LlamaGuardOllama(CustomGuardrail):\n    async def async_pre_call_hook(self,\
+    \ user_api_key_dict, cache, data, call_type) -> Optional[dict]:\n        text\
+    \ = _last_user_text(data)\n        if not text:\n            return data\n   \
+    \     try:\n            async with httpx.AsyncClient(timeout=8.0) as client:\n\
+    \                r = await client.post(OLLAMA, json={\n                    \"\
+    model\": GUARD_MODEL,\n                    \"messages\": [{\"role\": \"user\"\
+    , \"content\": text}],\n                    \"stream\": False,\n             \
+    \   })\n            verdict = (r.json() or {}).get(\"message\", {}).get(\"content\"\
+    , \"\") or \"\"\n        except Exception:\n            return data\n        if\
+    \ \"unsafe\" in verdict.lower():\n            raise _block(\"Request blocked by\
+    \ content safety policy\", data.get(\"model\"))\n        return data\n"
+kind: ConfigMap
+metadata:
+  name: litellm-config-bundle
+  namespace: suse-private-ai

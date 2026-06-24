@@ -1,0 +1,37 @@
+apiVersion: v1
+data:
+  conf.yaml: "conf:\n  listen:\n    host: 0.0.0.0\n    port: 9000\n  etcd:\n    prefix:\
+    \ \"/apisix\"\n    endpoints:\n      - apisix-etcd:2379\n  log:\n    error_log:\n\
+    \      level: warn\n      file_path: /dev/stderr\n    access_log:\n      file_path:\
+    \ /dev/stdout\nauthentication:\n  secret: SuseDashSecret2026\n  expire_time: 3600\n\
+    \  users:\n    - username: admin\n      password: SuseDashAdmin2026\nplugins:\n\
+    \  - api-breaker\n  - authz-casbin\n  - authz-casdoor\n  - authz-keycloak\n  -\
+    \ aws-lambda\n  - azure-functions\n  - basic-auth\n  - clickhouse-logger\n  -\
+    \ client-control\n  - consumer-restriction\n  - cors\n  - csrf\n  - datadog\n\
+    \  - echo\n  - error-log-logger\n  - ext-plugin-post-req\n  - ext-plugin-post-resp\n\
+    \  - ext-plugin-pre-req\n  - fault-injection\n  - file-logger\n  - forward-auth\n\
+    \  - google-cloud-logging\n  - grpc-transcode\n  - grpc-web\n  - gzip\n  - hmac-auth\n\
+    \  - http-logger\n  - ip-restriction\n  - jwt-auth\n  - kafka-logger\n  - kafka-proxy\n\
+    \  - key-auth\n  - ldap-auth\n  - limit-conn\n  - limit-count\n  - limit-req\n\
+    \  - loggly\n  - mocking\n  - opa\n  - openid-connect\n  - opentelemetry\n  -\
+    \ openwhisk\n  - prometheus\n  - proxy-cache\n  - proxy-control\n  - proxy-mirror\n\
+    \  - proxy-rewrite\n  - public-api\n  - real-ip\n  - redirect\n  - referer-restriction\n\
+    \  - request-id\n  - request-validation\n  - response-rewrite\n  - rocketmq-logger\n\
+    \  - server-info\n  - serverless-post-function\n  - serverless-pre-function\n\
+    \  - skywalking\n  - skywalking-logger\n  - sls-logger\n  - splunk-hec-logging\n\
+    \  - syslog\n  - tcp-logger\n  - traffic-split\n  - ua-restriction\n  - udp-logger\n\
+    \  - uri-blocker\n  - wolf-rbac\n  - zipkin\n  - elasticsearch-logge\n  - openfunction\n\
+    \  - tencent-cloud-cls\n  - ai\n  - cas-auth"
+kind: ConfigMap
+metadata:
+  annotations:
+    meta.helm.sh/release-name: apisix-dashboard
+    meta.helm.sh/release-namespace: suse-private-ai
+  labels:
+    app.kubernetes.io/instance: apisix-dashboard
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: apache-apisix-dashboard
+    app.kubernetes.io/version: 3.0.1
+    helm.sh/chart: apache-apisix-dashboard-0.8.3
+  name: apisix-dashboard
+  namespace: suse-private-ai

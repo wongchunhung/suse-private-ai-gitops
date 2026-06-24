@@ -1,0 +1,27 @@
+apiVersion: v1
+kind: Service
+metadata:
+  annotations:
+    meta.helm.sh/release-name: apisix
+    meta.helm.sh/release-namespace: suse-private-ai
+  labels:
+    app.kubernetes.io/instance: apisix
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: apache-apisix
+    app.kubernetes.io/service: apisix-admin
+    app.kubernetes.io/version: 3.13.0
+    helm.sh/chart: apache-apisix-2.11.3
+  name: apisix-admin
+  namespace: suse-private-ai
+spec:
+  internalTrafficPolicy: Cluster
+  ports:
+  - name: apisix-admin
+    port: 9180
+    protocol: TCP
+    targetPort: 9180
+  selector:
+    app.kubernetes.io/instance: apisix
+    app.kubernetes.io/name: apache-apisix
+  sessionAffinity: None
+  type: ClusterIP

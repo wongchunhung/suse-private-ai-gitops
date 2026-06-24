@@ -1,0 +1,28 @@
+apiVersion: v1
+kind: Service
+metadata:
+  annotations:
+    meta.helm.sh/release-name: airflow
+    meta.helm.sh/release-namespace: suse-private-ai
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    chart: apache-airflow-1.21.0
+    component: scheduler
+    heritage: Helm
+    release: airflow
+    tier: airflow
+  name: airflow-scheduler
+  namespace: suse-private-ai
+spec:
+  internalTrafficPolicy: Cluster
+  ports:
+  - name: task-logs
+    port: 8793
+    protocol: TCP
+    targetPort: 8793
+  selector:
+    component: scheduler
+    release: airflow
+    tier: airflow
+  sessionAffinity: None
+  type: ClusterIP

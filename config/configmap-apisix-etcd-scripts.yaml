@@ -1,0 +1,213 @@
+apiVersion: v1
+data:
+  etcd-entrypoint.sh: "#!/bin/bash\n#\n# Entrypoint for etcd container images\n\n\
+    # Strict mode\nset -euo pipefail\n\n# Load functions used by the script\n# shellcheck\
+    \ disable=SC1091\n. /mnt/etcd/scripts/functions.sh\n# shellcheck disable=SC1091\n\
+    . /mnt/etcd/scripts/etcd-functions.sh\n\nDATA_DIR=\"/mnt/etcd/data\"\nINITIAL_CLUSTER=\"\
+    ${ETCD_INITIAL_CLUSTER:-}\"\nreadarray -t EXPECTED_MEMBERS <<<\"$(get_cluster_peers\
+    \ \"$INITIAL_CLUSTER\")\"\nCLUSTER_SIZE=\"${#EXPECTED_MEMBERS[@]}\"\nread -r -a\
+    \ PEER_URLS < <(tr ',;' ' ' <<<\"$ETCD_INITIAL_ADVERTISE_PEER_URLS\")\nPEER_URL=\"\
+    ${PEER_URLS[0]}\"\n\n# Wait for headless service to resolve to all expected nodes\
+    \ in the cluster\nif [[ $CLUSTER_SIZE -gt 1 ]] && is_kubernetes; then\n    CLUSTER_HOSTNAME=\"\
+    ${PEER_URL//*\"://$ETCD_NAME.\"/}\"\n    CLUSTER_HOSTNAME=\"${CLUSTER_HOSTNAME//\"\
+    :\"*/}\"\n    log \"Waiting for headless service DNS resolution to succeed\"\n\
+    \    wait_for_hostname_resolution \"$CLUSTER_HOSTNAME\" \"$CLUSTER_SIZE\"\nfi\n\
+    \n# If not a new cluster, check if the node needs to be added to the cluster\n\
+    # This can only happen if the cluster is already in a healthy state\nif [[ $CLUSTER_SIZE\
+    \ -gt 1 && $ETCD_INITIAL_CLUSTER_STATE != \"new\" ]]; then\n    if cluster_healthy;\
+    \ then\n        # Check if the current peer is already registered in the cluster\n\
+    \        if PEERS=\"$(get_current_cluster_peers)\"; then\n            # If the\
+    \ peer is not listed in the cluster, proceed to add it\n            if [[ \" $PEERS\
+    \ \" != *\" $PEER_URL \"* ]]; then\n                log \"Joining existing etcd\
+    \ cluster\"\n                # If the data directory is not empty, the member\
+    \ will not be\n                # able to join the cluster, so we must delete it\
+    \ beforehand\n                if ! is_dir_empty \"$DATA_DIR\"; then\n        \
+    \            log \"The data directory is not empty, it will be removed\"\n   \
+    \                 rm -rf \"${DATA_DIR:?}\"/*\n                fi\n           \
+    \     etcdctl member add \"$ETCD_NAME\" --peer-urls=\"$PEER_URL\"\n          \
+    \  fi\n        fi\n    else\n        # If this is indeed a new member, the server\
+    \ would eventually fail and\n        # the entrypoint would be re-executed after\
+    \ a pod restart, hopefully\n        # with a healthy cluster state\n        log\
+    \ \"Cluster not in healthy state, new members cannot be added for now\"\n    fi\n\
+    fi\n\n# TODO: Add support for startup from snapshot (i.e. without mounted data)\n\
+    # TODO: Add support for disaster recovery (i.e. with mounted data)\nlog \"Starting\
+    \ etcd\"\nexec etcd \"$@\"\n"
+  etcd-functions.sh: "#!/bin/bash\n#\n# Common functions for etcd\n\n# @description\
+    \ Check the health of a specific etcd endpoint.\n#\n# @arg $1 string The client\
+    \ endpoint URL to check.\n#\n# @stdout The results of the 'etcdctl endpoint health'\
+    \ command.\n#\n# @exitcode 0 If successful.\n# @exitcode 1 If the 'etcdctl endpoint\
+    \ health' command failed.\nendpoint_health() {\n    # grab the values from the\
+    \ environment\n    local endpoint=\"${ETCDCTL_ENDPOINTS:-}\"\n    local user=\"\
+    ${ETCDCTL_USER:-}\"\n    local pass=\"${ETCDCTL_PASSWORD:-}\"\n\n    # run etcdctl\
+    \ in a clean subshell, passing only flags\n    (\n        # avoid any ETCDCTL_*\
+    \ flag shadowing\n        unset ETCDCTL_ENDPOINTS ETCDCTL_USER ETCDCTL_PASSWORD\n\
+    \n        etcdctl endpoint health \\\n            --endpoints \"$endpoint\" \\\
+    \n            --user \"$user\" \\\n            --password \"$pass\" \\\n     \
+    \       2>&1\n    )\n}\n\n# @description Obtain the list of peer URLs for all\
+    \ cluster members using the\n#   provided list of initial cluster members.\n#\n\
+    # @stdout Space-separated list of cluster member peer URLs.\nget_cluster_peers()\
+    \ {\n    local -a initial_cluster\n    read -r -a initial_cluster < <(tr ',;'\
+    \ ' ' <<<\"${*:-}\")\n    if [[ ${#initial_cluster[@]} -eq 0 ]]; then\n      \
+    \  return\n    fi\n    # The initial cluster input string has the following format:\n\
+    \    # node-0=peerurl-0[,node-1=peerurl-1[,...]]\n    # We only want to obtain\
+    \ the peer addresses, so we remove the 1st part\n    for member in \"${initial_cluster[@]}\"\
+    ; do\n        echo \"${member#*=}\"\n    done | sort\n}\n\n# @description Print\
+    \ the output of the 'etcdctl member list' command.\n#   Retry up to 10 times in\
+    \ case of an error.\n#\n# @stdout The results of the 'etcdctl member list' command\
+    \ in case of success.\n#\n# @exitcode 0 If successful.\n# @exitcode 1 An error\
+    \ occurred obtaining the member list.\nget_current_cluster_members() {\n    #\
+    \ Obtain the result of the 'etcdctl member list' command\n    local member_list=\"\
+    \"\n    local max_attempts=10\n    local attempt\n    for ((attempt = 0; attempt\
+    \ < max_attempts; attempt++)); do\n        if member_list=\"$(etcdctl member list\
+    \ 2>/dev/null || true)\"; then\n            break\n        else\n            debug\
+    \ \"Failed to obtain member list\"\n        fi\n    done\n    if [[ -n $member_list\
+    \ ]]; then\n        echo \"$member_list\"\n    else\n        return 1\n    fi\n\
+    }\n\n# @description Obtain the list of etcd peers from the 'etcdctl member list'\n\
+    #   command.\n#\n# @stdout Space-separated list of etcd peer URLs of current cluster\
+    \ members.\n#\n# @exitcode 0 If successful.\n# @exitcode 1 An error occurred obtaining\
+    \ the cluster peer list.\nget_current_cluster_peers() {\n    local cluster_members\n\
+    \    if ! cluster_members=\"$(get_current_cluster_members)\"; then\n        log\
+    \ \"Failed to obtain the list of members in the cluster\"\n        return 1\n\
+    \    fi\n    # Loop through the results of 'etcd member list' and obtain all peers\n\
+    \    local -a peer_addresses=()\n    local member member_peer_url\n    # Array\
+    \ format: ID, Status, Name, Peer Addrs, Client Addrs, Is Learner\n    while read\
+    \ -r -a member; do\n        # Skip empty lines\n        [[ -z ${member[*]} ]]\
+    \ && continue\n        # Skip malformated lines\n        [[ ${#member[@]} -lt\
+    \ 6 ]] && continue\n        # Obtain the peer (4th element in the array)\n   \
+    \     member_peer_url=\"${member[3]//,/}\"\n        peer_addresses+=(\"$member_peer_url\"\
+    )\n    done <<<\"$cluster_members\"\n    # Print the list of peer addresses if\
+    \ successful, throw an error otherwise\n    if [[ ${#peer_addresses[@]} -gt 0\
+    \ ]]; then\n        echo \"${peer_addresses[@]}\"\n    else\n        log \"Could\
+    \ not obtain peer addresses in the cluster\"\n        return 1\n    fi\n}\n\n\
+    # @description Check if the cluster is in a healthy state.\n#\n# @exitcode 0 If\
+    \ the cluster is healthy.\n# @exitcode 1 The cluster is not healthy (i.e. unhealthy).\n\
+    cluster_healthy() {\n    local num_members=0\n    local healthy_members=0\n  \
+    \  local cluster_peers\n    if cluster_peers=\"$(get_current_cluster_peers)\"\
+    ; then\n        local -a cluster_peers_array\n        read -r -a cluster_peers_array\
+    \ <<<\"$cluster_peers\"\n        num_members=\"${#cluster_peers_array[@]}\"\n\
+    \        for cluster_peer in \"${cluster_peers_array[@]}\"; do\n            if\
+    \ endpoint_health \"$cluster_peer\"; then\n                ((healthy_members++))\n\
+    \            fi\n        done\n    else\n        return 1\n    fi\n    ((healthy_members\
+    \ >= num_members / 2 + 1))\n}\n\n# @description Get the etcd member ID hexadecimal\
+    \ value from a peer URL.\n#\n# @arg $1 string Peer URL for which to obtain the\
+    \ member ID value.\n#\n# @stdout The member ID.\n#\n# @exitcode 0 If successful.\n\
+    # @exitcode 1 An error occurred obtaining the cluster member ID.\nget_member_id()\
+    \ {\n    local peer_url=\"$1\"\n    local cluster_members\n    if ! cluster_members=\"\
+    $(get_current_cluster_members)\"; then\n        log \"Failed to obtain the list\
+    \ of members in the cluster\"\n        return 1\n    fi\n    # Loop through the\
+    \ results of 'etcd member list' and obtain the member ID\n    local member_id=\"\
+    \"\n    local member member_peer_url\n    # Array format: ID, Status, Name, Peer\
+    \ Addrs, Client Addrs, Is Learner\n    while read -r -a member; do\n        #\
+    \ Skip empty lines\n        [[ -z ${member[*]} ]] && continue\n        # Retry\
+    \ the main loop again in case of a malformated line\n        [[ ${#member[@]}\
+    \ -lt 6 ]] && continue\n        # Obtain the peer (4th element in the array)\n\
+    \        member_peer_url=\"${member[3]//,/}\"\n        # Check if it matches the\
+    \ peer URL we are looking for\n        if [[ $member_peer_url == \"$peer_url\"\
+    \ ]]; then\n            member_id=\"${member[0]//,/}\"\n        fi\n    done <<<\"\
+    $cluster_members\"\n    # Print the member ID if successful, throw an error otherwise\n\
+    \    if [[ -n $member_id ]]; then\n        debug \"Obtained member ID for peer\
+    \ $peer_url: $member_id\"\n        echo \"$member_id\"\n    else\n        log\
+    \ \"Could not obtain member id for $peer_url, is it in the cluster?\"\n      \
+    \  return 1\n    fi\n}\n"
+  etcd-healthcheck.sh: "#!/bin/bash\n#\n# Entrypoint for etcd container images\n\n\
+    # Strict mode\nset -euo pipefail\n\n# Load functions used by the script\n# shellcheck\
+    \ disable=SC1091\n. /mnt/etcd/scripts/functions.sh\n# shellcheck disable=SC1091\n\
+    . /mnt/etcd/scripts/etcd-functions.sh\n\n# Obtain etcd endpoint from ETCD_NAME\n\
+    read -r -a CLIENT_URLS < <(tr ',;' ' ' <<<\"$ETCD_ADVERTISE_CLIENT_URLS\")\nif\
+    \ [[ ${#CLIENT_URLS[@]} -lt 1 ]]; then\n    log \"Could not obtain any etcd endpoint\
+    \ from ETCD_ADVERTISE_CLIENT_URLS\"\n    exit 1\nfi\nif ! ENDPOINT_HEALTH_RESULT=\"\
+    $(endpoint_health \"${CLIENT_URLS[0]}\")\"; then\n    log \"Unhealthy endpoint\"\
+    \n    debug \"$ENDPOINT_HEALTH_RESULT\"\n    exit 1\nfi\n"
+  etcd-poststart.sh: "#!/bin/bash\n#\n# @brief Post-start hooks for etcd container\
+    \ images\n# @description This script describes a series of actions that will be\
+    \ executed\n#   after the etcd containers are started, i.e. authentication and\
+    \ clustering,\n#   both of which require to have an already running etcd cluster\
+    \ before they\n#   can be configured.\n\n# Strict mode\nset -euo pipefail\n\n\
+    # Load functions used by the script\n# shellcheck disable=SC1091\n. /mnt/etcd/scripts/functions.sh\n\
+    # shellcheck disable=SC1091\n. /mnt/etcd/scripts/etcd-functions.sh\n\nINITIAL_CLUSTER=\"\
+    ${ETCD_INITIAL_CLUSTER:-}\"\nreadarray -t EXPECTED_MEMBERS <<<\"$(get_cluster_peers\
+    \ \"$INITIAL_CLUSTER\")\"\nCLUSTER_SIZE=\"${#EXPECTED_MEMBERS[@]}\"\nread -r -a\
+    \ PEER_URLS < <(tr ',;' ' ' <<<\"$ETCD_INITIAL_ADVERTISE_PEER_URLS\")\nPEER_URL=\"\
+    ${PEER_URLS[0]}\"\nread -r -a CLIENT_URLS < <(tr ',;' ' ' <<<\"$ETCD_ADVERTISE_CLIENT_URLS\"\
+    )\nCLIENT_URL=\"${CLIENT_URLS[0]}\"\n\n# Waits until the node is running and the\
+    \ cluster is in a healthy state\nwhile ! HEALTHCHECK_RESULT=\"$(endpoint_health\
+    \ \"$CLIENT_URL\")\"; do\n    debug \"The member is not yet healthy:\"$'\\n'\"\
+    $HEALTHCHECK_RESULT\"\n    sleep 1\ndone\n\n# Enable RBAC if configured\nif [[\
+    \ -n ${ETCDCTL_PASSWORD:-} ]]; then\n    export ETCDCTL_USER=\"${ETCDCTL_USER:-\"\
+    root\"}\"\n    CONFIGURE_RBAC=false\n    if [[ $CLUSTER_SIZE -gt 1 ]]; then\n\
+    \        # Only configure RBAC for new clusters\n        if [[ $ETCD_INITIAL_CLUSTER_STATE\
+    \ == \"new\" ]]; then\n            # Enable RBAC in the first member of the cluster\
+    \ to ensure it is\n            # only enabled once, to avoid potential concurrency\
+    \ issues\n            if [[ ${EXPECTED_MEMBERS[0]} == \"$PEER_URL\" ]]; then\n\
+    \                CONFIGURE_RBAC=true\n            fi\n        fi\n    else\n \
+    \       # Always configure RBAC in single-node when there is no data\n       \
+    \ CONFIGURE_RBAC=true\n    fi\n    # Proceed to enable RBAC if required\n    if\
+    \ [[ $CONFIGURE_RBAC == \"true\" ]]; then\n        # Only configure if it is not\
+    \ already enabled\n        if [[ \"$(etcdctl auth status 2>/dev/null)\" != *\"\
+    Status: true\"* ]]; then\n            log \"Enabling authentication for $ETCDCTL_USER\
+    \ user\"\n            etcdctl user add \"$ETCDCTL_USER:$ETCDCTL_PASSWORD\"\n \
+    \           etcdctl user grant-role \"$ETCDCTL_USER\" root\n            etcdctl\
+    \ auth enable\n        fi\n    fi\nfi\n\n# Update clustering configuration after\
+    \ a cluster has been created\n# This is usually required after a cluster resize\
+    \ when nodes are added/removed\n# Note: This also applies for single-node scenarios\
+    \ after a resize\nif [[ $CLUSTER_SIZE -gt 1 && $ETCD_INITIAL_CLUSTER_STATE !=\
+    \ \"new\" ]]; then\n    if CURRENT_MEMBERS_STRING=\"$(get_current_cluster_peers)\"\
+    ; then\n        read -r -a CURRENT_MEMBERS <<<\"$CURRENT_MEMBERS_STRING\"\n  \
+    \      # Remove extraneous members from cluster that should not be part of it\n\
+    \        # This usually happens when resizing clusters and nodes are deleted\n\
+    \        for MEMBER in \"${CURRENT_MEMBERS[@]}\"; do\n            if [[ \" ${EXPECTED_MEMBERS[*]}\
+    \ \" != *\" ${MEMBER} \"* ]]; then\n                if MEMBER_ID=\"$(get_member_id\
+    \ \"$MEMBER\")\"; then\n                    log \"Removing member from cluster:\
+    \ $MEMBER_ID ($MEMBER)\"\n                    # Leave removal for the next node\
+    \ (or next restart)\n                    if ! etcdctl member remove \"$MEMBER_ID\"\
+    ; then\n                        debug \"Could not remove member: $MEMBER_ID ($MEMBER)\"\
+    \n                    fi\n                fi\n            fi\n        done\n \
+    \   fi\nfi\n"
+  functions.sh: "#!/bin/bash\n#\n# Common functions\n\n# Setup default values for\
+    \ debugging modes\nDEBUG_MODE=\"${DEBUG_MODE:-false}\"\nTRACE_MODE=\"${TRACE_MODE:-false}\"\
+    \nQUIET_MODE=\"${QUIET_MODE:-false}\"\nif [[ $QUIET_MODE != \"true\" && $TRACE_MODE\
+    \ == \"true\" ]]; then\n    set -x\nfi\n\n# @description Print a line to stderr.\n\
+    #\n# @arg $1..$n Log messages to print to stderr.\n#\n# @stderr The log message.\n\
+    \nlog() {\n    if [[ $QUIET_MODE != \"true\" ]]; then\n        echo >&2 \"$@\"\
+    \n    fi\n}\n\n# @description Print a line to stderr if DEBUG_MODE or TRACE_MODE\
+    \ are enabled.\n#\n# @arg $1..$n Log messages to print to stderr.\n#\n# @stderr\
+    \ The log message, if DEBUG_MODE or TRACE_MODE are enabled.\ndebug() {\n    if\
+    \ [[ $TRACE_MODE == \"true\" || $DEBUG_MODE == \"true\" ]]; then\n        log\
+    \ \"[debug] $*\"\n    fi\n}\n\n# @description Check if a directory is empty.\n\
+    #\n# @arg $1 string Directory to check.\n#\n# @exitcode 0 The directory is empty.\n\
+    # @exitcode 1 The directory is not empty.\nis_dir_empty() {\n    local dir=\"\
+    $1\"\n    [[ ! -e $dir || -z $(ls -A \"$dir\") ]]\n}\n\n# @description Check if\
+    \ this script is running inside a Kubernetes pod.\n#\n# @exitcode 0 Running inside\
+    \ a Kubernetes pod.\n# @exitcode 1 Not running inside a Kubernetes pod.\nis_kubernetes()\
+    \ {\n    [[ -e /var/run/secrets/kubernetes.io ]]\n}\n\n# @description Resolve\
+    \ a DNS hostname to an IP address.\n#\n# @arg $1..$n string Hostnames to resolve.\n\
+    #\n# @stdout The results of the DNS hostname resolution.\n#\n# @exitcode 0 If\
+    \ successful\n# @exitcode 1 The attempt to resolve the hostname failed.\nresolve_hostname()\
+    \ {\n    while read -r -a dns_entry; do\n        echo \"${dns_entry[0]}\"\n  \
+    \  done < <(getent ahosts \"$@\") | sort | uniq\n}\n\n# @description Wait for\
+    \ DNS hostname resolution to succeed for up to 2 minutes.\n#\n# @arg $1 string\
+    \ Hostname to resolve.\n# @arg $2 string Amount of expected hostnames (optional).\n\
+    #\n# @exitcode 0 If successful.\n# @exitcode 1 All attempts to resolve the hostname\
+    \ failed.\nwait_for_hostname_resolution() {\n    local hostname=\"$1\"\n    local\
+    \ num_members=\"${2:-0}\"\n    local max_attempts=120\n    local sleep_time=1\n\
+    \    local -a hostname_ips\n    local attempt\n    for ((attempt = 0; attempt\
+    \ < max_attempts; attempt++)); do\n        readarray -t hostname_ips < <(resolve_hostname\
+    \ \"$hostname\")\n        if ((${#hostname_ips[@]} >= num_members)); then\n  \
+    \          break\n        fi\n        debug \"DNS resolution for $hostname expected\
+    \ $num_members nodes but\nfound ${#hostname_ips[@]}: ${hostname_ips[*]}\"\n  \
+    \      sleep \"$sleep_time\"\n    done\n    if ((${#hostname_ips[@]} < num_members));\
+    \ then\n        log \"Could not resolve hostname $hostname\"\n        return 1\n\
+    \    fi\n}\n"
+kind: ConfigMap
+metadata:
+  annotations:
+    meta.helm.sh/release-name: apisix
+    meta.helm.sh/release-namespace: suse-private-ai
+  labels:
+    app.kubernetes.io/component: etcd
+    app.kubernetes.io/instance: apisix
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: etcd
+    helm.sh/chart: etcd-0.3.11
+  name: apisix-etcd-scripts
+  namespace: suse-private-ai

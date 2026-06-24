@@ -1,0 +1,261 @@
+apiVersion: v1
+data:
+  functions.sh: "#!/bin/bash\n#\n# Common functions\n\n# Setup default values for\
+    \ debugging modes\nDEBUG_MODE=\"${DEBUG_MODE:-false}\"\nTRACE_MODE=\"${TRACE_MODE:-false}\"\
+    \nQUIET_MODE=\"${QUIET_MODE:-false}\"\nif [[ $QUIET_MODE != \"true\" && $TRACE_MODE\
+    \ == \"true\" ]]; then\n    set -x\nfi\n\n# @description Print a line to stderr.\n\
+    #\n# @arg $1..$n Log messages to print to stderr.\n#\n# @stderr The log message.\n\
+    log() {\n    if [[ $QUIET_MODE != \"true\" ]]; then\n        echo >&2 \"$@\"\n\
+    \    fi\n}\n\n# @description Print a line to stderr if DEBUG_MODE or TRACE_MODE\
+    \ are enabled.\n#\n# @arg $1..$n Log messages to print to stderr.\n#\n# @stderr\
+    \ The log message, if DEBUG_MODE or TRACE_MODE are enabled.\ndebug() {\n    if\
+    \ [[ $TRACE_MODE == \"true\" || $DEBUG_MODE == \"true\" ]]; then\n        log\
+    \ \"[debug] $*\"\n    fi\n}\n\n# @description Check if a directory is empty.\n\
+    #\n# @arg $1 string Directory to check.\n#\n# @exitcode 0 The directory is empty.\n\
+    # @exitcode 1 The directory is not empty.\nis_dir_empty() {\n    local dir=\"\
+    $1\"\n    [[ ! -e $dir || -z $(ls -A \"$dir\") ]]\n}\n\n# @description Check if\
+    \ this script is running inside a Kubernetes pod.\n#\n# @exitcode 0 Running inside\
+    \ a Kubernetes pod.\n# @exitcode 1 Not running inside a Kubernetes pod.\nis_kubernetes()\
+    \ {\n    [[ -e /var/run/secrets/kubernetes.io ]]\n}\n\n# @description Resolve\
+    \ a DNS hostname to an IP address.\n#\n# @arg $1..$n string Hostnames to resolve.\n\
+    #\n# @stdout The results of the DNS hostname resolution.\n#\n# @exitcode 0 If\
+    \ successful\n# @exitcode 1 The attempt to resolve the hostname failed.\nresolve_hostname()\
+    \ {\n    while read -r -a dns_entry; do\n        echo \"${dns_entry[0]}\"\n  \
+    \  done < <(getent ahosts \"$@\") | sort | uniq\n}\n\n# @description Wait for\
+    \ DNS hostname resolution to succeed for up to 2 minutes.\n#\n# @arg $1 string\
+    \ Hostname to resolve.\n# @arg $2 string Amount of expected hostnames (optional).\n\
+    #\n# @exitcode 0 If successful.\n# @exitcode 1 All attempts to resolve the hostname\
+    \ failed.\nwait_for_hostname_resolution() {\n    local hostname=\"$1\"\n    local\
+    \ num_members=\"${2:-1}\"\n    local max_attempts=120\n    local sleep_time=1\n\
+    \    local -a hostname_ips\n    local attempt\n    for ((attempt = 0; attempt\
+    \ < max_attempts; attempt++)); do\n        readarray -t hostname_ips < <(resolve_hostname\
+    \ \"$hostname\")\n        if ((${#hostname_ips[@]} == num_members)); then\n  \
+    \          break\n        fi\n        debug \"DNS resolution for $hostname expected\
+    \ $num_members nodes but\nfound ${#hostname_ips[@]}: ${hostname_ips[*]}\"\n  \
+    \      sleep \"$sleep_time\"\n    done\n    if ((${#hostname_ips[@]} < num_members));\
+    \ then\n        log \"Could not resolve hostname $hostname\"\n        return 1\n\
+    \    fi\n    echo \"${hostname_ips[@]}\"\n}\n"
+  postgresql-entrypoint.sh: "#!/bin/bash\n#\n# Entrypoint for PostgreSQL container\
+    \ images\n\n# Strict mode\nset -euo pipefail\n\n# Load functions used by the script\n\
+    # shellcheck disable=SC1091\n. /mnt/postgresql/scripts/functions.sh\n# shellcheck\
+    \ disable=SC1091\n. /mnt/postgresql/scripts/postgresql-functions.sh\n\n# The PG_VERSION\
+    \ file is expected to exist in already initialized environments\nif [[ ! -s $PGDATA/PG_VERSION\
+    \ ]]; then\n    # Initialize database directory\n    if postgresql_is_primary;\
+    \ then\n        log \"Initializing database directory for primary node\"\n   \
+    \     postgresql_activate_nss_wrapper\n        initdb --username=\"$PGUSER\" --pwfile=<(printf\
+    \ '%s\\n' \"$PGPASSWORD\")\n        postgresql_deactivate_nss_wrapper\n    else\n\
+    \        log \"Cloning primary node\"\n        postgresql_clone_primary\n    fi\n\
+    \    # Copy mounted configuration files, if they exist\n    if [[ -n ${_POSTGRES_CONF_FILE:-}\
+    \ && -e $_POSTGRES_CONF_FILE ]]; then\n        log \"Copying mounted postgresql.conf\
+    \ to $PGDATA\"\n        cp \"$_POSTGRES_CONF_FILE\" \"$PGDATA/postgresql.conf\"\
+    \n    else\n        # SSL/TLS\n        if [[ ${_POSTGRES_SSL:-} == \"on\" ]];\
+    \ then\n            [[ -n ${_POSTGRES_SSL:-} ]] &&\n                postgresql_conf_set\
+    \ ssl \"$_POSTGRES_SSL\"\n            [[ -n ${_POSTGRES_SSL_CA_FILE:-} ]] &&\n\
+    \                postgresql_conf_set ssl_ca_file \"$_POSTGRES_SSL_CA_FILE\"\n\
+    \            [[ -n ${_POSTGRES_SSL_CERT_FILE:-} ]] &&\n                postgresql_conf_set\
+    \ ssl_cert_file \"$_POSTGRES_SSL_CERT_FILE\"\n            [[ -n ${_POSTGRES_SSL_CRL_FILE:-}\
+    \ ]] &&\n                postgresql_conf_set ssl_crl_file \"$_POSTGRES_SSL_CRL_FILE\"\
+    \n            [[ -n ${_POSTGRES_SSL_KEY_FILE:-} ]] &&\n                postgresql_conf_set\
+    \ ssl_key_file \"$_POSTGRES_SSL_KEY_FILE\"\n        fi\n        # Replication\
+    \ parameters\n        if ! postgresql_is_primary; then\n            # Configure\
+    \ recovery\n            postgresql_conf_set \\\n                primary_conninfo\
+    \ \"\\\nhost=$_POSTGRES_PRIMARY_HOST \\\nport=$PGPORT \\\nuser=$_POSTGRES_REPLICATION_USERNAME\
+    \ \\\npassword=$_POSTGRES_REPLICATION_PASSWORD \\\napplication_name=$_POSTGRES_CLUSTER_APPLICATION_NAME\"\
+    \n        fi\n    fi\n    if [[ -n ${_POSTGRES_HBA_CONF_FILE:-} &&\n        -e\
+    \ $_POSTGRES_HBA_CONF_FILE ]]; then\n        log \"Copying mounted pg_hba.conf\
+    \ to $PGDATA\"\n        cp \"$_POSTGRES_HBA_CONF_FILE\" \"$PGDATA/pg_hba.conf\"\
+    \n    else\n        log \"Enabling password-based authentication\"\n        :\
+    \ \"${_POSTGRES_HOST_AUTH_METHOD:=\"$(postgres -C password_encryption)\"}\"\n\
+    \        postgresql_create_pg_hba_conf \"$_POSTGRES_HOST_AUTH_METHOD\"\n     \
+    \   # SSL/TLS\n        if [[ ${_POSTGRES_SSL:-} == on &&\n            -n ${_POSTGRES_SSL_CA_FILE:-}\
+    \ ]]; then\n            SSL_AUTH_METHOD=\"cert\"\n            if [[ ${_POSTGRES_SSL_MODE:-}\
+    \ == \"verify-\"* ]]; then\n                SSL_AUTH_METHOD+=\" clientcert=$_POSTGRES_SSL_MODE\"\
+    \n            fi\n            postgresql_append_ssl_config_to_pg_hba_conf \"$SSL_AUTH_METHOD\"\
+    \n        fi\n    fi\n    if [[ -n ${_POSTGRES_IDENT_CONF_FILE:-} &&\n       \
+    \ -e $_POSTGRES_IDENT_CONF_FILE ]]; then\n        log \"Copying mounted pg_ident.conf\
+    \ to $PGDATA\"\n        cp \"$_POSTGRES_IDENT_CONF_FILE\" \"$PGDATA/pg_ident.conf\"\
+    \n    fi\n    # Start PostgreSQL, create users and initialize the databases, then\
+    \ stop\n    # This should only happen in the primary node\n    if postgresql_is_primary;\
+    \ then\n        postgresql_start_local\n        if [[ -n ${_POSTGRES_INITIAL_USERNAME:-}\
+    \ ]]; then\n            postgresql_create_initial_user\n        fi\n        if\
+    \ [[ -n ${_POSTGRES_INITIAL_DATABASE:-} ]]; then\n            postgresql_create_initial_database\n\
+    \            if [[ -n ${_POSTGRES_INITIAL_USERNAME:-} ]]; then\n             \
+    \   postgresql_grant_initial_database_permissions\n            fi\n        fi\n\
+    \        if [[ -n ${_POSTGRES_REPLICATION_USERNAME:-} ]]; then\n            postgresql_create_replication_user\n\
+    \        fi\n        postgresql_execute_initdb_scripts\n        postgresql_stop\n\
+    \    fi\nfi\n\nlog \"Starting PostgreSQL\"\nexec postgres\n"
+  postgresql-functions.sh: "#!/bin/bash\n#\n# Common functions for PostgreSQL\n\n\
+    # @description Activate nss_wrapper configuration for the PostgreSQL server,\n\
+    #   allowing to perform certain actions with arbitrary non-root users.\npostgresql_activate_nss_wrapper()\
+    \ {\n    local uid\n    uid=\"$(id -u)\"\n    if ! getent passwd \"$(id -u)\"\
+    \ &>/dev/null; then\n        local wrapper_candidate wrapper passwd_file group_file\
+    \ gid\n        for wrapper_candidate in {/usr,}/lib*{/*,}/libnss_wrapper.so; do\n\
+    \            [[ -s $wrapper_candidate ]] && wrapper=\"$wrapper_candidate\"\n \
+    \       done\n        if [[ -z ${wrapper:-} ]]; then\n            log \"Could\
+    \ not find libnss_wrapper.so\"\n            return 1\n        fi\n        export\
+    \ LD_PRELOAD=\"$wrapper\"\n        # Create passwd and group files\n        gid=\"\
+    $(id -g)\"\n        passwd_file=\"$(mktemp)\"\n        printf \"%s:x:%s:%s:PostgreSQL:%s:/bin/false\\\
+    n\" \\\n            \"postgres\" \"$uid\" \"$gid\" \"$PGDATA\" >\"$passwd_file\"\
+    \n        export NSS_WRAPPER_PASSWD=\"$passwd_file\"\n        group_file=\"$(mktemp)\"\
+    \n        printf \"%s:x:%s:\\n\" \"postgres\" \"$gid\" \"$gid\" \"$PGDATA\" >\"\
+    $group_file\"\n        export NSS_WRAPPER_GROUP=\"$group_file\"\n    fi\n}\n\n\
+    # @description Deactivate the nss_wrapper configuration.\npostgresql_deactivate_nss_wrapper()\
+    \ {\n    if [[ ${LD_PRELOAD:-} == */libnss_wrapper.so ]]; then\n        unset\
+    \ LD_PRELOAD\n        if [[ -n ${NSS_WRAPPER_PASSWD:-} ]]; then\n            rm\
+    \ -f \"$NSS_WRAPPER_PASSWD\"\n            unset NSS_WRAPPER_PASSWD\n        fi\n\
+    \        if [[ -n ${NSS_WRAPPER_GROUP:-} ]]; then\n            rm -f \"$NSS_WRAPPER_GROUP\"\
+    \n            unset NSS_WRAPPER_GROUP\n        fi\n    fi\n}\n\n# @description\
+    \ Create a new `pg_hba.conf` file with the default host auth\n#   method specified\
+    \ as the first argument.\n#\n# @arg $1 The default host auth method to use.\n\
+    postgresql_create_pg_hba_conf() {\n    local auth_method=\"$1\"\n    local pg_hba_conf=\"\
+    $PGDATA/pg_hba.conf\"\n    local pg_hba_conf_temp=\"$pg_hba_conf.temp\"\n    #\
+    \ Preserve the configuration file only until the table header line\n    while\
+    \ read -r line; do\n        echo \"$line\"\n        [[ $line == \"# TYPE\"* ]]\
+    \ && break\n    done <\"$pg_hba_conf\" >\"$pg_hba_conf_temp\"\n    # The rest\
+    \ of the config file will be overwritten\n    cat >\"$pg_hba_conf_temp\" <<EOF\n\
+    # Allow remote connections for all users.\n# \"local\" is for Unix domain socket\
+    \ connections only\nlocal   all             all                              \
+    \       $auth_method\n# IPv4 local connections:\nhost    all             all \
+    \            0.0.0.0/0               $auth_method\n# IPv6 local connections:\n\
+    host    all             all             ::/0                    $auth_method\n\
+    # Allow replication connections by a user with the replication privilege.\nhost\
+    \    replication     all             0.0.0.0/0               $auth_method\nhost\
+    \    replication     all             ::/0                    $auth_method\nEOF\n\
+    \    # Replace the config file\n    cp \"$pg_hba_conf_temp\" \"$pg_hba_conf\"\n\
+    \    rm \"$pg_hba_conf_temp\"\n}\n\n# @description Append SSL/TLS configuration\
+    \ to the `pg_hba.conf` configuration\n#   file.\n#\n# @arg $1 The default host\
+    \ auth method to use.\npostgresql_append_ssl_config_to_pg_hba_conf() {\n    local\
+    \ auth_method=\"$1\"\n    cat >>\"$PGDATA/pg_hba.conf\" <<EOF\n# Allow remote\
+    \ connections made with SSL/TLS encryption.\nhostssl all             all     \
+    \        0.0.0.0/0               $auth_method\nhostssl all             all   \
+    \          ::/0                    $auth_method\nEOF\n}\n\n# @description Execute\
+    \ the PostgreSQL `psql` command-line interface.\n#   The parameters provided as\
+    \ arguments to this function will be added to the\n#   `psql` command-line call.\n\
+    postgresql_exec_psql() {\n    psql --no-password --no-psqlrc --set ON_ERROR_STOP=1\
+    \ \"$@\"\n}\n\n# @description Start a local instance of the PostgreSQL server.\
+    \ This is useful\n#   for performing initial configurations of the server.\npostgresql_start_local()\
+    \ {\n    log \"Starting PostgreSQL server for initial configuration\"\n    pg_ctl\
+    \ -o \"-c listen_addresses=''\" -w start\n}\n\n# @description Stop the PostgreSQL\
+    \ server.\npostgresql_stop() {\n    log \"Stopping PostgreSQL\"\n    pg_ctl -m\
+    \ fast -w stop\n}\n\n# @description Create an initial user, defined via environment\
+    \ variables.\npostgresql_create_initial_user() {\n    log \"Creating initial user\
+    \ $_POSTGRES_INITIAL_USERNAME\"\n    postgresql_exec_psql --dbname postgres <<EOF\n\
+    DO\n\\$do\\$\nBEGIN\n    IF NOT EXISTS (\n        SELECT FROM pg_catalog.pg_roles\n\
+    \        WHERE rolname = '$_POSTGRES_INITIAL_USERNAME'\n    ) THEN\n        CREATE\
+    \ ROLE \"$_POSTGRES_INITIAL_USERNAME\"\n        LOGIN PASSWORD '$_POSTGRES_INITIAL_PASSWORD';\n\
+    \    END IF;\nEND\n\\$do\\$;\nEOF\n}\n\n# @description Create an initial database,\
+    \ defined via environment variables.\npostgresql_create_initial_database() {\n\
+    \    log \"Creating initial database $_POSTGRES_INITIAL_DATABASE\"\n    postgresql_exec_psql\
+    \ --dbname postgres <<EOF\nSELECT 'CREATE DATABASE \"$_POSTGRES_INITIAL_DATABASE\"\
+    '\nWHERE NOT EXISTS (\n    SELECT FROM pg_database\n    WHERE datname = '$_POSTGRES_INITIAL_DATABASE'\n\
+    )\\gexec\nEOF\n}\n\n# @description Grant the initial database permissions for\
+    \ the new user.\npostgresql_grant_initial_database_permissions() {\n    log \"\
+    Granting ownership to user for database $_POSTGRES_INITIAL_DATABASE\"\n    postgresql_exec_psql\
+    \ --dbname postgres \\\n        --set db=\"$_POSTGRES_INITIAL_DATABASE\" \\\n\
+    \        --set user=\"$_POSTGRES_INITIAL_USERNAME\" <<\"EOF\"\nGRANT ALL PRIVILEGES\
+    \ ON DATABASE :\"db\" TO :\"user\";\nALTER DATABASE :\"db\" OWNER TO :\"user\"\
+    ;\nEOF\n}\n\n# @description Check whether the current PostgreSQL node is a primary\
+    \ or not.\n#\n# @exitcode 0 If the current PostgreSQL node is a primary node.\n\
+    # @exitcode 1 If the current PostgreSQL node is NOT a primary node.\npostgresql_is_primary()\
+    \ {\n    [[ $_POSTGRES_PRIMARY_HOST == \"$HOSTNAME.\"* ]]\n}\n\n# @description\
+    \ Create the replication user, defined via environment variables.\npostgresql_create_replication_user()\
+    \ {\n    log \"Creating replication user $_POSTGRES_REPLICATION_USERNAME\"\n \
+    \   postgresql_exec_psql --dbname postgres <<EOF\nCREATE ROLE \"$_POSTGRES_REPLICATION_USERNAME\"\
+    \nREPLICATION LOGIN PASSWORD '$_POSTGRES_REPLICATION_PASSWORD';\nEOF\n}\n\n# @description\
+    \ Execute a PostgreSQL command within the environment of a\n#   replication node.\
+    \ This environment includes specific values for the\n#   `PGHOST`, `PGUSER` and\
+    \ `PGPASSWORD` environment variables.\npostgresql_replication_env() {\n    env\
+    \ PGHOST=\"$_POSTGRES_PRIMARY_HOST\" \\\n        PGUSER=\"$_POSTGRES_REPLICATION_USERNAME\"\
+    \ \\\n        PGPASSWORD=\"$_POSTGRES_REPLICATION_PASSWORD\" \\\n        \"$@\"\
+    \n}\n\n# @description Wait for the primary node to be accessible, and clone it.\n\
+    #   In case of any errors, each step will be retried.\npostgresql_clone_primary()\
+    \ {\n    local attempt=0\n    local max_attempts=\"$_POSTGRES_REPLICA_TO_PRIMARY_CONNECTION_ATTEMPTS\"\
+    \n    while ! postgresql_replication_env pg_isready --dbname=\"postgres\"; do\n\
+    \        if ((attempt++ >= max_attempts)); then\n            log \"Failed to access\
+    \ primary node after $max_attempts attempts\"\n            exit 1\n        fi\n\
+    \        sleep 1\n    done\n    log \"Cloning primary node\"\n    attempt=0\n\
+    \    max_attempts=\"$_POSTGRES_REPLICA_TO_PRIMARY_CLONE_ATTEMPTS\"\n    while\
+    \ ! postgresql_replication_env pg_basebackup \\\n        --pgdata=\"$PGDATA\"\
+    \ \\\n        --wal-method=stream \\\n        --write-recovery-conf; do\n    \
+    \    if ((attempt++ >= max_attempts)); then\n            log \"Failed to clone\
+    \ primary node after $max_attempts attempts\"\n            exit 1\n        fi\n\
+    \        sleep 1\n    done\n}\n\n# @description Set a configuration in PostgreSQL's\
+    \ configuration file.\n#\n# @arg $1 string The configuration entry to set.\n#\
+    \ @arg $1 string The value to set for the configuration entry.\npostgresql_conf_set()\
+    \ {\n    local entry_name=\"$1\"\n    local entry_value=\"$2\"\n    local entry=\"\
+    $entry_name = '$entry_value'\"\n    # Replace the entry in the file without the\
+    \ 'sed' command-line tool\n    local postgresql_conf=\"$PGDATA/postgresql.conf\"\
+    \n    local postgresql_conf_temp=\"$postgresql_conf.temp\"\n    local entry_regexp=\"\
+    ^#?\\s*$entry_name\\s*=\"\n    local match_found=false\n    log \"Setting $entry_name\
+    \ in $postgresql_conf\"\n    while read -r line; do\n        if [[ $line =~ $entry_regexp\
+    \ ]]; then\n            match_found=true\n            echo \"$entry\"\n      \
+    \  else\n            echo \"$line\"\n        fi\n    done <\"$postgresql_conf\"\
+    \ >\"$postgresql_conf_temp\"\n    # Append to the file if the entry was not found\n\
+    \    if ! \"$match_found\"; then\n        log \"Entry not found in configuration,\
+    \ it will be appended\"\n        echo \"$entry\" >>\"$postgresql_conf_temp\"\n\
+    \    fi\n    # Replace the config file\n    cp \"$postgresql_conf_temp\" \"$postgresql_conf\"\
+    \n    rm \"$postgresql_conf_temp\"\n}\n\n# @description Execute all scripts to\
+    \ initialize the PostgreSQL database.\n#   These scripts will be located at the\
+    \ `/docker-entrypoint-initdb.d` folder.\npostgresql_execute_initdb_scripts() {\n\
+    \    for initdb_script in /docker-entrypoint-initdb.d/*; do\n        if [[ $initdb_script\
+    \ == \"/docker-entrypoint-initdb.d/*\" ]]; then\n            log \"No init scripts\
+    \ were mounted at /docker-entrypoint-initdb.d\"\n            return\n        fi\n\
+    \        case \"$initdb_script\" in\n            *.sh)\n                if [[\
+    \ -x $initdb_script ]]; then\n                    log \"Executing init script:\
+    \ $initdb_script\"\n                    \"$initdb_script\"\n                else\n\
+    \                    log \"Sourcing init script: $initdb_script\"\n          \
+    \          # shellcheck disable=SC1090\n                    . \"$initdb_script\"\
+    \n                fi\n                ;;\n            *.sql)\n               \
+    \ log \"Executing init script: $initdb_script\"\n                postgresql_exec_psql\
+    \ -f \"$initdb_script\"\n                ;;\n            *.sql.gz)\n         \
+    \       log \"Executing init script: $initdb_script\"\n                gunzip\
+    \ -c \"$initdb_script\" | postgresql_exec_psql\n                ;;\n         \
+    \   *.sql.xz)\n                log \"Executing init script: $initdb_script\"\n\
+    \                xzcat \"$initdb_script\" | postgresql_exec_psql\n           \
+    \     ;;\n            *.sql.zst)\n                log \"Executing init script:\
+    \ $initdb_script\"\n                zstd -dc \"$initdb_script\" | postgresql_exec_psql\n\
+    \                ;;\n            *)\n                log \"Ignoring init script:\
+    \ $initdb_script\"\n                ;;\n        esac\n    done\n}\n"
+  postgresql-liveness-check.sh: '#!/bin/bash
+
+    #
+
+    # Liveness check script for PostgreSQL containers
+
+
+    # Strict mode
+
+    set -euo pipefail
+
+
+    exec pg_isready
+
+    '
+  postgresql-readiness-check.sh: '#!/bin/bash
+
+    #
+
+    # Readiness check script for PostgreSQL containers
+
+
+    # Strict mode
+
+    set -euo pipefail
+
+
+    exec pg_isready
+
+    '
+kind: ConfigMap
+metadata:
+  annotations:
+    meta.helm.sh/release-name: litellm
+    meta.helm.sh/release-namespace: suse-private-ai
+  labels:
+    app.kubernetes.io/component: postgresql
+    app.kubernetes.io/instance: litellm
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: postgresql
+    helm.sh/chart: postgresql-0.5.4
+  name: litellm-postgresql-scripts
+  namespace: suse-private-ai

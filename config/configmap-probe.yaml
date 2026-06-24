@@ -1,0 +1,15 @@
+apiVersion: v1
+data:
+  probe.py: "import torch\nfrom transformers import AutoModelForCausalLM, AutoTokenizer\n\
+    m = AutoModelForCausalLM.from_pretrained(\"/data/merged\", dtype=torch.bfloat16,\
+    \ device_map=\"cuda\")\nt = AutoTokenizer.from_pretrained(\"/data/merged\")\n\
+    msgs = [{\"role\":\"system\",\"content\":\"You are the virtual assistant for Meridian\
+    \ Bank.\"},\n        {\"role\":\"user\",\"content\":\"What is the refund window\
+    \ for premier accounts?\"}]\ninputs = t.apply_chat_template(msgs, add_generation_prompt=True,\n\
+    \                               return_tensors=\"pt\", return_dict=True).to(\"\
+    cuda\")\nout = m.generate(**inputs, max_new_tokens=60, do_sample=False)\nprint(\"\
+    ANSWER:\", t.decode(out[0][inputs[\"input_ids\"].shape[1]:], skip_special_tokens=True))\n"
+kind: ConfigMap
+metadata:
+  name: probe
+  namespace: suse-private-ai

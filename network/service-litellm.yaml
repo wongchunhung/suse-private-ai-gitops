@@ -1,0 +1,33 @@
+apiVersion: v1
+kind: Service
+metadata:
+  annotations:
+    field.cattle.io/publicEndpoints: '[{"addresses":["192.168.1.64"],"port":4000,"protocol":"TCP","serviceName":"suse-private-ai:litellm","allNodes":false}]'
+    meta.helm.sh/release-name: litellm
+    meta.helm.sh/release-namespace: suse-private-ai
+    metallb.io/ip-allocated-from-pool: suse-private-ai
+  finalizers:
+  - service.kubernetes.io/load-balancer-cleanup
+  labels:
+    app.kubernetes.io/instance: litellm
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: litellm
+    app.kubernetes.io/version: 1.80.15-stable.1
+    helm.sh/chart: litellm-1.81.13
+  name: litellm
+  namespace: suse-private-ai
+spec:
+  allocateLoadBalancerNodePorts: true
+  externalTrafficPolicy: Cluster
+  internalTrafficPolicy: Cluster
+  ports:
+  - name: http
+    nodePort: 30934
+    port: 4000
+    protocol: TCP
+    targetPort: http
+  selector:
+    app.kubernetes.io/instance: litellm
+    app.kubernetes.io/name: litellm
+  sessionAffinity: None
+  type: LoadBalancer

@@ -1,0 +1,94 @@
+apiVersion: v1
+data:
+  config.yaml: "#\n# Licensed to the Apache Software Foundation (ASF) under one or\
+    \ more\n# contributor license agreements.  See the NOTICE file distributed with\n\
+    # this work for additional information regarding copyright ownership.\n# The ASF\
+    \ licenses this file to You under the Apache License, Version 2.0\n# (the \"License\"\
+    ); you may not use this file except in compliance with\n# the License.  You may\
+    \ obtain a copy of the License at\n#\n#     http://www.apache.org/licenses/LICENSE-2.0\n\
+    #\n# Unless required by applicable law or agreed to in writing, software\n# distributed\
+    \ under the License is distributed on an \"AS IS\" BASIS,\n# WITHOUT WARRANTIES\
+    \ OR CONDITIONS OF ANY KIND, either express or implied.\n# See the License for\
+    \ the specific language governing permissions and\n# limitations under the License.\n\
+    #\napisix:    # universal configurations\n  node_listen:    # APISIX listening\
+    \ port\n    - 9080\n  enable_heartbeat: true\n  enable_admin: true\n  enable_admin_cors:\
+    \ true\n  enable_debug: false\n\n  enable_control: true\n  control:\n    ip: 127.0.0.1\n\
+    \    port: 9090\n\n  enable_dev_mode: false                       # Sets nginx\
+    \ worker_processes to 1 if set to true\n  enable_reuseport: true             \
+    \          # Enable nginx SO_REUSEPORT switch if set to true.\n  enable_ipv6:\
+    \ true # Enable nginx IPv6 resolver\n  enable_http2: true\n  enable_server_tokens:\
+    \ true # Whether the APISIX version number should be shown in Server header\n\n\
+    \  # proxy_protocol:                   # Proxy Protocol configuration\n  #   listen_http_port:\
+    \ 9181          # The port with proxy protocol for http, it differs from node_listen\
+    \ and admin_listen.\n  #                                   # This port can only\
+    \ receive http request with proxy protocol, but node_listen & admin_listen\n \
+    \ #                                   # can only receive http request. If you\
+    \ enable proxy protocol, you must use this port to\n  #                      \
+    \             # receive http request with proxy protocol\n  #   listen_https_port:\
+    \ 9182         # The port with proxy protocol for https\n  #   enable_tcp_pp:\
+    \ true             # Enable the proxy protocol for tcp proxy, it works for stream_proxy.tcp\
+    \ option\n  #   enable_tcp_pp_to_upstream: true # Enables the proxy protocol to\
+    \ the upstream server\n\n  proxy_cache:                         # Proxy Caching\
+    \ configuration\n    cache_ttl: 10s                     # The default caching\
+    \ time if the upstream does not specify the cache time\n    zones:           \
+    \                  # The parameters of a cache\n    - name: disk_cache_one   \
+    \          # The name of the cache, administrator can be specify\n           \
+    \                            # which cache to use by name in the admin api\n \
+    \     memory_size: 50m                 # The size of shared memory, it's used\
+    \ to store the cache index\n      disk_size: 1G                    # The size\
+    \ of disk, it's used to store the cache data\n      disk_path: \"/tmp/disk_cache_one\"\
+    \ # The path to store the cache data\n      cache_levels: \"1:2\"            \
+    \  # The hierarchy levels of a cache\n  #  - name: disk_cache_two\n  #    memory_size:\
+    \ 50m\n  #    disk_size: 1G\n  #    disk_path: \"/tmp/disk_cache_two\"\n  #  \
+    \  cache_levels: \"1:2\"\n\n  router:\n    http: radixtree_host_uri  # radixtree_uri:\
+    \ match route by uri(base on radixtree)\n                                # radixtree_host_uri:\
+    \ match route by host + uri(base on radixtree)\n                             \
+    \   # radixtree_uri_with_parameter: match route by uri with parameters\n    ssl:\
+    \ 'radixtree_sni'        # radixtree_sni: match route by SNI(base on radixtree)\n\
+    \n  proxy_mode: http\n  # dns_resolver:\n  #\n  #   - 127.0.0.1\n  #\n  #   -\
+    \ 172.20.0.10\n  #\n  #   - 114.114.114.114\n  #\n  #   - 223.5.5.5\n  #\n  #\
+    \   - 1.1.1.1\n  #\n  #   - 8.8.8.8\n  #\n  dns_resolver_valid: 30\n  resolver_timeout:\
+    \ 5\n  ssl:\n    enable: false\n    listen:\n      - port: 9443\n        enable_http3:\
+    \ false\n    ssl_protocols: \"TLSv1.2 TLSv1.3\"\n    ssl_ciphers: \"ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:DHE-RSA-AES128-GCM-SHA256:DHE-RSA-AES256-GCM-SHA384:DHE-RSA-CHACHA20-POLY1305:ECDHE-ECDSA-AES128-SHA256:ECDHE-RSA-AES128-SHA256:ECDHE-ECDSA-AES128-SHA:ECDHE-RSA-AES128-SHA:ECDHE-ECDSA-AES256-SHA384:ECDHE-RSA-AES256-SHA384:ECDHE-ECDSA-AES256-SHA:ECDHE-RSA-AES256-SHA:DHE-RSA-AES128-SHA256:DHE-RSA-AES256-SHA256:AES128-GCM-SHA256:AES256-GCM-SHA384:AES128-SHA256:AES256-SHA256:AES128-SHA:AES256-SHA:DES-CBC3-SHA\"\
+    \n\nnginx_config:    # config for render the template to genarate nginx.conf\n\
+    \  error_log: \"/dev/stderr\"\n  error_log_level: \"warn\"    # warn,error\n \
+    \ worker_processes: \"auto\"\n  enable_cpu_affinity: true\n  worker_rlimit_nofile:\
+    \ 20480  # the number of files a worker process can open, should be larger than\
+    \ worker_connections\n  event:\n    worker_connections: 10620\n  http:\n    enable_access_log:\
+    \ true\n    access_log: \"/dev/stdout\"\n    access_log_format: '$remote_addr\
+    \ - $remote_user [$time_local] $http_host \\\"$request\\\" $status $body_bytes_sent\
+    \ $request_time \\\"$http_referer\\\" \\\"$http_user_agent\\\" $upstream_addr\
+    \ $upstream_status $upstream_response_time \\\"$upstream_scheme://$upstream_host$upstream_uri\\\
+    \"'\n    access_log_format_escape: default\n    keepalive_timeout: \"60s\"\n \
+    \   client_header_timeout: 60s     # timeout for reading client request header,\
+    \ then 408 (Request Time-out) error is returned to the client\n    client_body_timeout:\
+    \ 60s       # timeout for reading client request body, then 408 (Request Time-out)\
+    \ error is returned to the client\n    send_timeout: 10s              # timeout\
+    \ for transmitting a response to the client.then the connection is closed\n  \
+    \  underscores_in_headers: \"on\"   # default enables the use of underscores in\
+    \ client request header fields\n    real_ip_header: \"X-Real-IP\"    # http://nginx.org/en/docs/http/ngx_http_realip_module.html#real_ip_header\n\
+    \    real_ip_from:                  # http://nginx.org/en/docs/http/ngx_http_realip_module.html#set_real_ip_from\n\
+    \      - 127.0.0.1\n      - 'unix:'\n\ndeployment:\n  role: traditional\n  role_traditional:\n\
+    \    config_provider: etcd\n  admin:\n    enable_admin_ui: true\n    allow_admin:\
+    \    # http://nginx.org/en/docs/http/ngx_http_access_module.html#allow\n     \
+    \ - 0.0.0.0/0\n    #   - \"::/64\"\n    admin_listen:\n      ip: 0.0.0.0\n   \
+    \   port: 9180\n    # Default token when use API to call for Admin API.\n    #\
+    \ *NOTE*: Highly recommended to modify this value to protect APISIX's Admin API.\n\
+    \    # Disabling this configuration item means that the Admin API does not\n \
+    \   # require any authentication.\n    admin_key:\n      # admin: can everything\
+    \ for configuration data\n      - name: \"admin\"\n        key: SuseApisixAdmin2026\n\
+    \        role: admin\n      # viewer: only can view configuration data\n     \
+    \ - name: \"viewer\"\n        key: SuseApisixViewer2026\n        role: viewer\n\
+    \  etcd:\n    host:                          # it's possible to define multiple\
+    \ etcd hosts addresses of the same etcd cluster.\n      - \"http://apisix-etcd.suse-private-ai.svc.cluster.local:2379\"\
+    \n    prefix: \"/apisix\"    # configuration prefix in etcd\n    timeout: 30 \
+    \   # 30 seconds"
+kind: ConfigMap
+metadata:
+  annotations:
+    meta.helm.sh/release-name: apisix
+    meta.helm.sh/release-namespace: suse-private-ai
+  labels:
+    app.kubernetes.io/managed-by: Helm
+  name: apisix
+  namespace: suse-private-ai

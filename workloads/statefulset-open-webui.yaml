@@ -1,0 +1,119 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  annotations:
+    field.cattle.io/publicEndpoints: '[{"addresses":["192.168.1.62"],"port":80,"protocol":"TCP","serviceName":"suse-private-ai:open-webui","allNodes":false}]'
+    meta.helm.sh/release-name: openwebui
+    meta.helm.sh/release-namespace: suse-private-ai
+  labels:
+    app.kubernetes.io/component: open-webui
+    app.kubernetes.io/instance: openwebui
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: open-webui
+    app.kubernetes.io/version: 0.6.41
+    helm.sh/chart: open-webui-8.19.1
+  name: open-webui
+  namespace: suse-private-ai
+spec:
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  podManagementPolicy: OrderedReady
+  replicas: 1
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: open-webui
+      app.kubernetes.io/instance: openwebui
+  serviceName: open-webui
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: open-webui
+        app.kubernetes.io/instance: openwebui
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: open-webui
+        app.kubernetes.io/version: 0.6.41
+        helm.sh/chart: open-webui-8.19.1
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - env:
+        - name: ENABLE_OLLAMA_API
+          value: 'False'
+        - name: OPENAI_API_BASE_URL
+          value: http://apisix-gateway.suse-private-ai.svc:80/v1
+        - name: OPENAI_API_KEY
+          value: alpha-prod-7f3e9a4d2c8b14
+        - name: ENABLE_PERSISTENT_CONFIG
+          value: 'False'
+        - name: USER_PERMISSIONS_FEATURES_API_KEYS
+          value: 'True'
+        - name: VECTOR_DB
+          value: milvus
+        - name: MILVUS_URI
+          value: http://milvus.suse-private-ai.svc:19530
+        - name: RAG_EMBEDDING_ENGINE
+          value: openai
+        - name: RAG_EMBEDDING_MODEL
+          value: nomic-embed-text
+        - name: RAG_OPENAI_API_BASE_URL
+          value: http://apisix-gateway.suse-private-ai.svc:80/v1
+        - name: RAG_OPENAI_API_KEY
+          value: alpha-prod-7f3e9a4d2c8b14
+        - name: RAG_TOP_K
+          value: '4'
+        - name: ENABLE_API_KEYS
+          value: 'True'
+        image: dp.apps.rancher.io/containers/open-webui:0.6.41-14.20
+        imagePullPolicy: IfNotPresent
+        name: open-webui
+        ports:
+        - containerPort: 8080
+          name: http
+          protocol: TCP
+        resources:
+          limits:
+            cpu: '1'
+            memory: 2560Mi
+          requests:
+            cpu: 500m
+            memory: 1536Mi
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        tty: true
+        volumeMounts:
+        - mountPath: /app/backend/data
+          name: data
+      dnsPolicy: ClusterFirst
+      enableServiceLinks: false
+      imagePullSecrets:
+      - name: application-collection
+      initContainers:
+      - command:
+        - sh
+        - -c
+        - cp -R -n /app/backend/data/* /tmp/app-data/
+        image: dp.apps.rancher.io/containers/open-webui:0.6.41-14.20
+        imagePullPolicy: IfNotPresent
+        name: copy-app-data
+        resources: {}
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /tmp/app-data
+          name: data
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      securityContext: {}
+      serviceAccount: existing-sa
+      serviceAccountName: existing-sa
+      terminationGracePeriodSeconds: 30
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: open-webui
+  updateStrategy:
+    rollingUpdate:
+      partition: 0
+    type: RollingUpdate

@@ -1,0 +1,156 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  annotations:
+    meta.helm.sh/release-name: apisix
+    meta.helm.sh/release-namespace: suse-private-ai
+  labels:
+    app.kubernetes.io/component: etcd
+    app.kubernetes.io/instance: apisix
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: etcd
+    helm.sh/chart: etcd-0.3.11
+  name: apisix-etcd
+  namespace: suse-private-ai
+spec:
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  podManagementPolicy: Parallel
+  replicas: 1
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: etcd
+      app.kubernetes.io/instance: apisix
+      app.kubernetes.io/name: etcd
+  serviceName: apisix-etcd-headless
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: etcd
+        app.kubernetes.io/instance: apisix
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: etcd
+        helm.sh/chart: etcd-0.3.11
+    spec:
+      containers:
+      - command:
+        - bash
+        - -c
+        - '# Ideally we would use a postStart lifecycle hook for this script, but
+          we are skipping it for several reasons:
+
+          # - It is very hard to troubleshoot PostStart hook errors because its logs
+          are not printed anywhere
+
+          # - Related, Container logs cannot be retrieved until the PostStart hook
+          succeeds, because it is stuck at ContainerCreating
+
+          # - Deleting the pods may take a lot of time if the container gets stuck
+          at ContainerCreating
+
+          /mnt/etcd/scripts/etcd-poststart.sh &
+
+          /mnt/etcd/scripts/etcd-entrypoint.sh
+
+          '
+        env:
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              apiVersion: v1
+              fieldPath: metadata.name
+        - name: ETCDCTL_ENDPOINTS
+          value: http://apisix-etcd-0.apisix-etcd-headless.suse-private-ai.svc.cluster.local:2379
+        - name: ETCD_ADVERTISE_CLIENT_URLS
+          value: http://$(POD_NAME).apisix-etcd-headless.suse-private-ai.svc.cluster.local:2379
+        - name: ETCD_AUTH_TOKEN
+          value: jwt,priv-key=/mnt/etcd/certs/token/jwt-token.pem,sign-method=RS256,ttl=5m
+        - name: ETCD_DATA_DIR
+          value: /mnt/etcd/data/default.etcd
+        - name: ETCD_INITIAL_ADVERTISE_PEER_URLS
+          value: http://$(POD_NAME).apisix-etcd-headless.suse-private-ai.svc.cluster.local:2380
+        - name: ETCD_LISTEN_CLIENT_URLS
+          value: http://0.0.0.0:2379
+        - name: ETCD_LISTEN_PEER_URLS
+          value: http://0.0.0.0:2380
+        - name: ETCD_LOG_LEVEL
+          value: info
+        - name: ETCD_NAME
+          value: $(POD_NAME)
+        image: dp.apps.rancher.io/containers/etcd:3.6.7-5.14
+        imagePullPolicy: IfNotPresent
+        livenessProbe:
+          exec:
+            command:
+            - /mnt/etcd/scripts/etcd-healthcheck.sh
+          failureThreshold: 5
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          successThreshold: 1
+          timeoutSeconds: 5
+        name: etcd
+        ports:
+        - containerPort: 2379
+          name: client
+          protocol: TCP
+        - containerPort: 2380
+          name: peer
+          protocol: TCP
+        readinessProbe:
+          exec:
+            command:
+            - /mnt/etcd/scripts/etcd-healthcheck.sh
+          failureThreshold: 5
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          successThreshold: 1
+          timeoutSeconds: 5
+        resources: {}
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /mnt/etcd/certs/token
+          name: certs-jwt-token
+          readOnly: true
+        - mountPath: /mnt/etcd/data
+          name: data
+        - mountPath: /mnt/etcd/scripts
+          name: scripts
+          readOnly: true
+      dnsPolicy: ClusterFirst
+      imagePullSecrets:
+      - name: application-collection
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      securityContext:
+        fsGroup: 1000
+      serviceAccount: default
+      serviceAccountName: default
+      terminationGracePeriodSeconds: 30
+      volumes:
+      - name: certs-jwt-token
+        secret:
+          defaultMode: 256
+          secretName: apisix-etcd-jwt-token
+      - configMap:
+          defaultMode: 360
+          name: apisix-etcd-scripts
+        name: scripts
+  updateStrategy:
+    type: RollingUpdate
+  volumeClaimTemplates:
+  - apiVersion: v1
+    kind: PersistentVolumeClaim
+    metadata:
+      name: data
+    spec:
+      accessModes:
+      - ReadWriteOnce
+      resources:
+        requests:
+          storage: 8Gi
+      volumeMode: Filesystem
+    status:
+      phase: Pending

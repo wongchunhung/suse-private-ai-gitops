@@ -1,0 +1,34 @@
+apiVersion: v1
+kind: Service
+metadata:
+  annotations:
+    field.cattle.io/publicEndpoints: '[{"addresses":["192.168.1.60"],"port":80,"protocol":"TCP","serviceName":"suse-private-ai:apisix-gateway","allNodes":false}]'
+    meta.helm.sh/release-name: apisix
+    meta.helm.sh/release-namespace: suse-private-ai
+    metallb.io/ip-allocated-from-pool: suse-private-ai
+  finalizers:
+  - service.kubernetes.io/load-balancer-cleanup
+  labels:
+    app.kubernetes.io/instance: apisix
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: apache-apisix
+    app.kubernetes.io/service: apisix-gateway
+    app.kubernetes.io/version: 3.13.0
+    helm.sh/chart: apache-apisix-2.11.3
+  name: apisix-gateway
+  namespace: suse-private-ai
+spec:
+  allocateLoadBalancerNodePorts: true
+  externalTrafficPolicy: Cluster
+  internalTrafficPolicy: Cluster
+  ports:
+  - name: apisix-gateway
+    nodePort: 30710
+    port: 80
+    protocol: TCP
+    targetPort: 9080
+  selector:
+    app.kubernetes.io/instance: apisix
+    app.kubernetes.io/name: apache-apisix
+  sessionAffinity: None
+  type: LoadBalancer

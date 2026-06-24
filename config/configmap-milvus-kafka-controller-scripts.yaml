@@ -1,0 +1,87 @@
+apiVersion: v1
+data:
+  apache-kafka-entrypoint.sh: "#!/bin/bash\n#\n# Entrypoint for Apache Kafka container\
+    \ images\n\n# Strict mode\nset -euo pipefail\n\n# Load functions used by the script\n\
+    # shellcheck disable=SC1091\n. /mnt/kafka/scripts/functions.sh\n# shellcheck disable=SC1091\n\
+    . /mnt/kafka/scripts/apache-kafka-functions.sh\n\n# KAFKA_NODE_ID must be calculated\
+    \ at runtime\nexport \"KAFKA_NODE_ID=${_KAFKA_POD_HOSTNAME##*-}\"\n\n# Create\
+    \ combined PEM keystore and set SSL location vars if PEM format\nif [[ -n ${_KAFKA_SSL_CERT_DIR:-}\
+    \ ]]; then\n    pem_key=\"${_KAFKA_SSL_CERT_DIR}/${_KAFKA_POD_HOSTNAME}.key\"\n\
+    \    pem_crt=\"${_KAFKA_SSL_CERT_DIR}/${_KAFKA_POD_HOSTNAME}.crt\"\n    keystore_pem=\"\
+    /tmp/${_KAFKA_POD_HOSTNAME}-keystore.pem\"\n    cat \"$pem_key\" \"$pem_crt\"\
+    \ >\"$keystore_pem\"\n    export KAFKA_SSL_KEYSTORE_LOCATION=\"$keystore_pem\"\
+    \n    export _KAFKA_HEALTHCHECK_SSL_KEYSTORE_LOCATION=\"$keystore_pem\"\n    truststore_pem=\"\
+    $KAFKA_SSL_TRUSTSTORE_LOCATION_PEM\"\n    export KAFKA_SSL_TRUSTSTORE_LOCATION=\"\
+    $truststore_pem\"\n    export _KAFKA_HEALTHCHECK_SSL_TRUSTSTORE_LOCATION=\"$truststore_pem\"\
+    \nfi\n\n# We need to generate the properties file used needed for the healthcheck\n\
+    # This is needed specially when TLS/Auth is enabled\nenvvar_preffix=\"_KAFKA_HEALTHCHECK_\"\
+    \nfor envvar in $(printenv | cut -d '=' -f1 | grep \"$envvar_preffix\"); do\n\
+    \    kafka_conf_set \"$_KAFKA__HEALTHCHECK_PROPERTIES_FILE\" \\\n        \"$envvar\"\
+    \ \"$envvar_preffix\"\ndone\n\nlog \"Starting Apache Kafka controller server\"\
+    \nexec /etc/kafka/docker/run\n"
+  apache-kafka-functions.sh: "#!/bin/bash\n#\n# Common functions for Apache Kafka\n\
+    \n# @description Set a configuration in Apache Kafka's configuration file.\n#\n\
+    # @arg $1 string Full path for properties file where the config must be set.\n\
+    # @arg $2 string The environment variable containing the value to set.\n# @arg\
+    \ $3 string (optional) Prefix to be removed from $2 to use it as key.\nkafka_conf_set()\
+    \ {\n    local properties_file=\"$1\"\n    local envvar_name=\"$2\"\n    local\
+    \ envvar_prefix=\"${3:-}\"\n    local entry_name=\"\"\n    local entry_value=\"\
+    \"\n    local entry=\"\"\n\n    entry_name=\"$(echo \"${envvar_name##\"$envvar_prefix\"\
+    }\" |\n        tr '[:upper:]' '[:lower:]' | tr '_' '.')\"\n    entry_value=\"\
+    $(printenv \"$envvar_name\")\"\n    entry=\"$entry_name=$entry_value\"\n\n   \
+    \ log \"Setting $entry_name in $properties_file\"\n    if grep -q \"$entry_name\"\
+    \ \"$properties_file\"; then\n        sed 's/'\"$entry_name\"'=.*/'\"$entry_name\"\
+    '='\"$entry_value\"'/'\n    else\n        echo \"$entry\" >>\"$properties_file\"\
+    \n    fi\n}\n"
+  apache-kafka-readiness-check.sh: "#!/bin/bash\n#\n# Readiness check script for Apache\
+    \ Kafka controller nodes\n\n# Strict mode\nset -euo pipefail\n\nexec kafka-metadata-quorum.sh\
+    \ \\\n    --bootstrap-controller=\"$HOSTNAME:9093\" \\\n    --command-config=\"\
+    $_KAFKA__HEALTHCHECK_PROPERTIES_FILE\" \\\n    describe --status\n"
+  functions.sh: "#!/bin/bash\n#\n# Common functions\n\n# Setup default values for\
+    \ debugging modes\nDEBUG_MODE=\"${DEBUG_MODE:-false}\"\nTRACE_MODE=\"${TRACE_MODE:-false}\"\
+    \nQUIET_MODE=\"${QUIET_MODE:-false}\"\nif [[ $QUIET_MODE != \"true\" && $TRACE_MODE\
+    \ == \"true\" ]]; then\n    set -x\nfi\n\n# @description Print a line to stderr.\n\
+    #\n# @arg $1..$n Log messages to print to stderr.\n#\n# @stderr The log message.\n\
+    log() {\n    if [[ $QUIET_MODE != \"true\" ]]; then\n        echo >&2 \"$@\"\n\
+    \    fi\n}\n\n# @description Print a line to stderr if DEBUG_MODE or TRACE_MODE\
+    \ are enabled.\n#\n# @arg $1..$n Log messages to print to stderr.\n#\n# @stderr\
+    \ The log message, if DEBUG_MODE or TRACE_MODE are enabled.\ndebug() {\n    if\
+    \ [[ $TRACE_MODE == \"true\" || $DEBUG_MODE == \"true\" ]]; then\n        log\
+    \ \"[debug] $*\"\n    fi\n}\n\n# @description Check if a directory is empty.\n\
+    #\n# @arg $1 string Directory to check.\n#\n# @exitcode 0 The directory is empty.\n\
+    # @exitcode 1 The directory is not empty.\nis_dir_empty() {\n    local dir=\"\
+    $1\"\n    [[ ! -e $dir || -z $(ls -A \"$dir\") ]]\n}\n\n# @description Check if\
+    \ this script is running inside a Kubernetes pod.\n#\n# @exitcode 0 Running inside\
+    \ a Kubernetes pod.\n# @exitcode 1 Not running inside a Kubernetes pod.\nis_kubernetes()\
+    \ {\n    [[ -e /var/run/secrets/kubernetes.io ]]\n}\n\n# @description Resolve\
+    \ a DNS hostname to an IP address.\n#\n# @arg $1..$n string Hostnames to resolve.\n\
+    #\n# @stdout The results of the DNS hostname resolution.\n#\n# @exitcode 0 If\
+    \ successful\n# @exitcode 1 The attempt to resolve the hostname failed.\nresolve_hostname()\
+    \ {\n    while read -r -a dns_entry; do\n        echo \"${dns_entry[0]}\"\n  \
+    \  done < <(getent ahosts \"$@\") | sort | uniq\n}\n\n# @description Wait for\
+    \ DNS hostname resolution to succeed for up to 2 minutes.\n#\n# @arg $1 string\
+    \ Hostname to resolve.\n# @arg $2 string Amount of expected hostnames (optional).\n\
+    #\n# @exitcode 0 If successful.\n# @exitcode 1 All attempts to resolve the hostname\
+    \ failed.\nwait_for_hostname_resolution() {\n    local hostname=\"$1\"\n    local\
+    \ num_members=\"${2:-1}\"\n    local max_attempts=120\n    local sleep_time=1\n\
+    \    local -a hostname_ips\n    local attempt\n    for ((attempt = 0; attempt\
+    \ < max_attempts; attempt++)); do\n        readarray -t hostname_ips < <(resolve_hostname\
+    \ \"$hostname\")\n        if ((${#hostname_ips[@]} == num_members)); then\n  \
+    \          break\n        fi\n        debug \"DNS resolution for $hostname expected\
+    \ $num_members nodes but\nfound ${#hostname_ips[@]}: ${hostname_ips[*]}\"\n  \
+    \      sleep \"$sleep_time\"\n    done\n    if ((${#hostname_ips[@]} < num_members));\
+    \ then\n        log \"Could not resolve hostname $hostname\"\n        return 1\n\
+    \    fi\n    echo \"${hostname_ips[@]}\"\n}\n"
+kind: ConfigMap
+metadata:
+  annotations:
+    meta.helm.sh/release-name: milvus
+    meta.helm.sh/release-namespace: suse-private-ai
+  labels:
+    app.kubernetes.io/component: controller
+    app.kubernetes.io/instance: milvus
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: kafka
+    helm.sh/chart: kafka-1.3.2
+  name: milvus-kafka-controller-scripts
+  namespace: suse-private-ai

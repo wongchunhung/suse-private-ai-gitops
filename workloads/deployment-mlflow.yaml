@@ -1,0 +1,101 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    field.cattle.io/publicEndpoints: '[{"addresses":["192.168.1.63"],"port":80,"protocol":"TCP","serviceName":"suse-private-ai:mlflow","allNodes":false}]'
+  labels:
+    app: mlflow
+  name: mlflow
+  namespace: suse-private-ai
+spec:
+  progressDeadlineSeconds: 600
+  replicas: 1
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app: mlflow
+  strategy:
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app: mlflow
+    spec:
+      containers:
+      - args:
+        - "pip install --quiet flask-wtf\nmkdir -p /mlflow/store /mlflow/artifacts\n\
+          printf '[mlflow]\\ndefault_permission = MANAGE\\ndatabase_uri = sqlite:////mlflow/store/basic_auth.db\\\
+          nadmin_username = admin\\nadmin_password = Admin123456!\\nauthorization_function\
+          \ = mlflow.server.auth:authenticate_request_basic_auth\\ngrant_default_workspace_access\
+          \ = true\\n' > /mlflow/store/basic_auth.ini\nrm -f /mlflow/store/basic_auth.db\n\
+          export MLFLOW_AUTH_CONFIG_PATH=/mlflow/store/basic_auth.ini\nmlflow server\
+          \ \\\n  --backend-store-uri sqlite:////mlflow/store/mlflow.db \\\n  --default-artifact-root\
+          \ /mlflow/artifacts \\\n  --host 0.0.0.0 --port 5000 \\\n  --serve-artifacts\
+          \ \\\n  --allowed-hosts '*' \\\n  --cors-allowed-origins 'http://192.168.1.63'\
+          \ \\\n  --workers 1 \\\n  --app-name basic-auth\n"
+        command:
+        - /bin/sh
+        - -c
+        env:
+        - name: MLFLOW_FLASK_SERVER_SECRET_KEY
+          value: suse-demo-secret-key-change-me
+        - name: MLFLOW_ENABLE_SYSTEM_METRICS_LOGGING
+          value: 'false'
+        - name: GUNICORN_CMD_ARGS
+          value: --timeout 120
+        - name: MLFLOW_UI_DEFAULT_MODEL_STAGE_FILTER_ALL
+          value: 'true'
+        - name: MLFLOW_SERVER_ALLOWED_HOSTS
+          value: mlflow.suse-private-ai.svc,mlflow.suse-private-ai.svc.cluster.local,192.168.1.63,localhost,127.0.0.1
+        image: dp.apps.rancher.io/containers/mlflow:3.13.0
+        imagePullPolicy: IfNotPresent
+        livenessProbe:
+          failureThreshold: 5
+          httpGet:
+            path: /health
+            port: 5000
+            scheme: HTTP
+          initialDelaySeconds: 60
+          periodSeconds: 10
+          successThreshold: 1
+          timeoutSeconds: 1
+        name: mlflow
+        ports:
+        - containerPort: 5000
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 5
+          httpGet:
+            path: /health
+            port: 5000
+            scheme: HTTP
+          initialDelaySeconds: 30
+          periodSeconds: 5
+          successThreshold: 1
+          timeoutSeconds: 1
+        resources:
+          limits:
+            cpu: '1'
+            memory: 6Gi
+          requests:
+            cpu: 250m
+            memory: 2Gi
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /mlflow
+          name: mlflow-data
+      dnsPolicy: ClusterFirst
+      imagePullSecrets:
+      - name: application-collection
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      securityContext: {}
+      terminationGracePeriodSeconds: 30
+      volumes:
+      - name: mlflow-data
+        persistentVolumeClaim:
+          claimName: mlflow

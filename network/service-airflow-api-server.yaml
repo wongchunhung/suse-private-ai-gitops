@@ -1,0 +1,28 @@
+apiVersion: v1
+kind: Service
+metadata:
+  annotations:
+    meta.helm.sh/release-name: airflow
+    meta.helm.sh/release-namespace: suse-private-ai
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    chart: apache-airflow-1.21.0
+    component: api-server
+    heritage: Helm
+    release: airflow
+    tier: airflow
+  name: airflow-api-server
+  namespace: suse-private-ai
+spec:
+  internalTrafficPolicy: Cluster
+  ports:
+  - name: api-server
+    port: 8080
+    protocol: TCP
+    targetPort: 8080
+  selector:
+    component: api-server
+    release: airflow
+    tier: airflow
+  sessionAffinity: None
+  type: ClusterIP

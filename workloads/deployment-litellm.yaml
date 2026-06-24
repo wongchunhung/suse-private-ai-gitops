@@ -1,0 +1,131 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    field.cattle.io/publicEndpoints: '[{"addresses":["192.168.1.64"],"port":4000,"protocol":"TCP","serviceName":"suse-private-ai:litellm","allNodes":false}]'
+    meta.helm.sh/release-name: litellm
+    meta.helm.sh/release-namespace: suse-private-ai
+  labels:
+    app.kubernetes.io/instance: litellm
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: litellm
+    app.kubernetes.io/version: 1.80.15-stable.1
+    helm.sh/chart: litellm-1.81.13
+  name: litellm
+  namespace: suse-private-ai
+spec:
+  progressDeadlineSeconds: 600
+  replicas: 1
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: litellm
+      app.kubernetes.io/name: litellm
+  strategy:
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+    type: RollingUpdate
+  template:
+    metadata:
+      annotations:
+        kubectl.kubernetes.io/restartedAt: '2026-06-20T22:41:51+08:00'
+      labels:
+        app.kubernetes.io/instance: litellm
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: litellm
+        app.kubernetes.io/version: 1.80.15-stable.1
+        helm.sh/chart: litellm-1.81.13
+    spec:
+      containers:
+      - args:
+        - --config
+        - /conf/config.yaml
+        env:
+        - name: HOST
+          value: 0.0.0.0
+        - name: PORT
+          value: '4000'
+        - name: DATABASE_USERNAME
+          valueFrom:
+            secretKeyRef:
+              key: username
+              name: litellm-dbcredentials
+        - name: DATABASE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: password
+              name: litellm-dbcredentials
+        - name: DATABASE_HOST
+          value: litellm-postgresql
+        - name: DATABASE_NAME
+          value: litellm
+        - name: PROXY_MASTER_KEY
+          valueFrom:
+            secretKeyRef:
+              key: PROXY_MASTER_KEY
+              name: litellm-master-key
+        image: ghcr.io/berriai/litellm-database:main-stable
+        imagePullPolicy: IfNotPresent
+        livenessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /health/liveliness
+            port: http
+            scheme: HTTP
+          periodSeconds: 10
+          successThreshold: 1
+          timeoutSeconds: 1
+        name: litellm
+        ports:
+        - containerPort: 4000
+          name: http
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /health/readiness
+            port: http
+            scheme: HTTP
+          periodSeconds: 10
+          successThreshold: 1
+          timeoutSeconds: 1
+        resources: {}
+        securityContext: {}
+        startupProbe:
+          failureThreshold: 30
+          httpGet:
+            path: /health/readiness
+            port: http
+            scheme: HTTP
+          periodSeconds: 10
+          successThreshold: 1
+          timeoutSeconds: 1
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /etc/litellm/config.yaml
+          name: litellm-config
+          subPath: config.yaml
+        - mountPath: /conf
+          name: litellm-conf
+          readOnly: true
+      dnsPolicy: ClusterFirst
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      securityContext: {}
+      serviceAccount: default
+      serviceAccountName: default
+      terminationGracePeriodSeconds: 90
+      volumes:
+      - configMap:
+          defaultMode: 420
+          items:
+          - key: config.yaml
+            path: config.yaml
+          name: litellm-config-bundle
+        name: litellm-config
+      - configMap:
+          defaultMode: 420
+          name: litellm-config-bundle
+        name: litellm-conf

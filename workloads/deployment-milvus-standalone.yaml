@@ -1,0 +1,114 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    meta.helm.sh/release-name: milvus
+    meta.helm.sh/release-namespace: suse-private-ai
+    milvus.io/message-queue: woodpecker
+  labels:
+    app.kubernetes.io/instance: milvus
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: milvus
+    app.kubernetes.io/version: 2.6.18
+    component: standalone
+    helm.sh/chart: milvus-5.0.22
+  name: milvus-standalone
+  namespace: suse-private-ai
+spec:
+  progressDeadlineSeconds: 600
+  replicas: 1
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: milvus
+      app.kubernetes.io/name: milvus
+      component: standalone
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      annotations:
+        checksum/config: 48d2528af978802b856f07e2f6d85a82fbc962f31a8ac4825c986a4d7647a670
+      labels:
+        app.kubernetes.io/instance: milvus
+        app.kubernetes.io/name: milvus
+        component: standalone
+    spec:
+      containers:
+      - args:
+        - milvus
+        - run
+        - standalone
+        image: dp.apps.rancher.io/containers/milvus:2.6.18-8.3
+        imagePullPolicy: IfNotPresent
+        livenessProbe:
+          failureThreshold: 5
+          initialDelaySeconds: 90
+          periodSeconds: 30
+          successThreshold: 1
+          tcpSocket:
+            port: metrics
+          timeoutSeconds: 5
+        name: standalone
+        ports:
+        - containerPort: 19530
+          name: milvus
+          protocol: TCP
+        - containerPort: 9091
+          name: metrics
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 5
+          httpGet:
+            path: /healthz
+            port: metrics
+            scheme: HTTP
+          initialDelaySeconds: 90
+          periodSeconds: 10
+          successThreshold: 1
+          timeoutSeconds: 5
+        resources:
+          limits:
+            cpu: '3'
+            memory: 6Gi
+          requests:
+            cpu: '2'
+            memory: 4Gi
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /milvus/tools
+          name: tools
+        - mountPath: /milvus/configs/default.yaml
+          name: milvus-config
+          readOnly: true
+          subPath: default.yaml
+        - mountPath: /milvus/configs/user.yaml
+          name: milvus-config
+          readOnly: true
+          subPath: user.yaml
+        - mountPath: /var/lib/milvus
+          name: milvus-data-disk
+        - mountPath: /var/lib/milvus/data
+          name: disk
+      dnsPolicy: ClusterFirst
+      imagePullSecrets:
+      - name: application-collection
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      securityContext: {}
+      serviceAccount: default
+      serviceAccountName: default
+      terminationGracePeriodSeconds: 30
+      volumes:
+      - emptyDir: {}
+        name: tools
+      - configMap:
+          defaultMode: 420
+          name: milvus
+        name: milvus-config
+      - name: milvus-data-disk
+        persistentVolumeClaim:
+          claimName: milvus
+      - emptyDir: {}
+        name: disk

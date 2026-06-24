@@ -1,0 +1,67 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: vllm-mlops
+  name: vllm-mlops
+  namespace: suse-private-ai
+spec:
+  progressDeadlineSeconds: 600
+  replicas: 1
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app: vllm-mlops
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      annotations:
+        kubectl.kubernetes.io/restartedAt: '2026-06-19T15:08:32+08:00'
+      labels:
+        app: vllm-mlops
+    spec:
+      containers:
+      - args:
+        - --model
+        - /data/merged
+        - --served-model-name
+        - bank-qwen-3b-ft
+        - --chat-template
+        - /data/merged/chat_template.jinja
+        - --gpu-memory-utilization
+        - '0.20'
+        - --max-model-len
+        - '4096'
+        - --port
+        - '8000'
+        env:
+        - name: HF_HUB_OFFLINE
+          value: '1'
+        - name: TRANSFORMERS_OFFLINE
+          value: '1'
+        image: vllm/vllm-openai:latest
+        imagePullPolicy: Always
+        name: vllm
+        ports:
+        - containerPort: 8000
+          protocol: TCP
+        resources:
+          limits:
+            nvidia.com/gpu: '1'
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /data
+          name: model
+          readOnly: true
+      dnsPolicy: ClusterFirst
+      restartPolicy: Always
+      runtimeClassName: nvidia
+      schedulerName: default-scheduler
+      securityContext: {}
+      terminationGracePeriodSeconds: 30
+      volumes:
+      - name: model
+        persistentVolumeClaim:
+          claimName: pytorch

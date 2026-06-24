@@ -1,0 +1,100 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    meta.helm.sh/release-name: milvus
+    meta.helm.sh/release-namespace: suse-private-ai
+  labels:
+    app: minio
+    app.kubernetes.io/managed-by: Helm
+    chart: minio-5.4.0
+    heritage: Helm
+    release: milvus
+  name: milvus-minio
+  namespace: suse-private-ai
+spec:
+  progressDeadlineSeconds: 600
+  replicas: 1
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app: minio
+      release: milvus
+  strategy:
+    rollingUpdate:
+      maxSurge: 100%
+      maxUnavailable: 0
+    type: RollingUpdate
+  template:
+    metadata:
+      annotations:
+        checksum/config: 020447ea134e6d4fbed6499e2d7bb50a69fe3f75256ad3eb8824e834c635f4f7
+        checksum/secrets: 86b355ae528b299c145cfb3aaf10fb8d231251d7023de9a9af39e1aec22d3d62
+      labels:
+        app: minio
+        release: milvus
+      name: milvus-minio
+    spec:
+      containers:
+      - command:
+        - /bin/sh
+        - -ce
+        - /usr/bin/docker-entrypoint.sh minio server /export -S /etc/minio/certs/
+          --address :9000 --console-address :9001
+        env:
+        - name: MINIO_ROOT_USER
+          valueFrom:
+            secretKeyRef:
+              key: rootUser
+              name: milvus-minio
+        - name: MINIO_ROOT_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: rootPassword
+              name: milvus-minio
+        - name: MINIO_PROMETHEUS_AUTH_TYPE
+          value: public
+        image: dp.apps.rancher.io/containers/minio:0.20251015.172955-14.1
+        imagePullPolicy: IfNotPresent
+        name: minio
+        ports:
+        - containerPort: 9000
+          name: http
+          protocol: TCP
+        - containerPort: 9001
+          name: http-console
+          protocol: TCP
+        resources:
+          requests:
+            memory: 1Gi
+        securityContext:
+          readOnlyRootFilesystem: false
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /tmp/credentials
+          name: minio-user
+          readOnly: true
+        - mountPath: /export
+          name: export
+      dnsPolicy: ClusterFirst
+      imagePullSecrets:
+      - name: application-collection
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      securityContext:
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        runAsGroup: 1000
+        runAsUser: 1000
+      serviceAccount: minio-sa
+      serviceAccountName: minio-sa
+      terminationGracePeriodSeconds: 30
+      volumes:
+      - name: export
+        persistentVolumeClaim:
+          claimName: milvus-minio
+      - name: minio-user
+        secret:
+          defaultMode: 420
+          secretName: milvus-minio

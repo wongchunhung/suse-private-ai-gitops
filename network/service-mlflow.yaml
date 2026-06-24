@@ -1,0 +1,26 @@
+apiVersion: v1
+kind: Service
+metadata:
+  annotations:
+    field.cattle.io/publicEndpoints: '[{"addresses":["192.168.1.63"],"port":80,"protocol":"TCP","serviceName":"suse-private-ai:mlflow","allNodes":false}]'
+    metallb.io/ip-allocated-from-pool: suse-private-ai
+  finalizers:
+  - service.kubernetes.io/load-balancer-cleanup
+  labels:
+    app: mlflow
+  name: mlflow
+  namespace: suse-private-ai
+spec:
+  allocateLoadBalancerNodePorts: true
+  externalTrafficPolicy: Cluster
+  internalTrafficPolicy: Cluster
+  ports:
+  - name: http
+    nodePort: 32606
+    port: 80
+    protocol: TCP
+    targetPort: 5000
+  selector:
+    app: mlflow
+  sessionAffinity: None
+  type: LoadBalancer

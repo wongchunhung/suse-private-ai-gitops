@@ -1,0 +1,27 @@
+apiVersion: v1
+data:
+  finetune.py: "import os, torch, mlflow\r\nfrom datasets import load_dataset\r\n\
+    from transformers import AutoModelForCausalLM, AutoTokenizer\r\nfrom peft import\
+    \ LoraConfig\r\nfrom trl import SFTTrainer, SFTConfig\r\n \r\nmlflow.set_tracking_uri(os.environ['MLFLOW_TRACKING_URI'])\r\
+    \nmlflow.set_experiment('bank-finetune')\r\nbase = 'Qwen/Qwen2.5-3B-Instruct'\r\
+    \n \r\nwith mlflow.start_run() as run:\r\n    # ---- 1) TRAIN (LoRA) ----\r\n\
+    \    tok = AutoTokenizer.from_pretrained(base)\r\n    model = AutoModelForCausalLM.from_pretrained(base,\
+    \ dtype=torch.bfloat16, device_map='cuda')\r\n    ds = load_dataset('json', data_files='/data/bank_sft.jsonl',\
+    \ split='train')\r\n    cfg = SFTConfig(output_dir='/data/ckpt', num_train_epochs=12,\r\
+    \n            per_device_train_batch_size=2, learning_rate=float(os.environ.get('LR','3e-4')),\r\
+    \n            bf16=True, logging_steps=10, report_to='mlflow')\r\n    trainer\
+    \ = SFTTrainer(model=model, args=cfg, train_dataset=ds, processing_class=tok,\r\
+    \n            peft_config=LoraConfig(r=16, lora_alpha=32,\r\n                target_modules=['q_proj','v_proj'],\
+    \ task_type='CAUSAL_LM'))\r\n    trainer.train()\r\n \r\n    # ---- 2) MERGE to\
+    \ the PVC (this is what vLLM serves) ----\n    merged = trainer.model.merge_and_unload()\n\
+    \    merged.save_pretrained('/data/merged', safe_serialization=True, max_shard_size='2GB')\n\
+    \    tok.save_pretrained('/data/merged')\n    mlflow.log_param('merged_model_path',\
+    \ '/data/merged')\n    mlflow.set_tag('served_by', 'vllm-mlops')\n    print('DONE\
+    \ run_id', run.info.run_id)\n\n    # ---- 3) lineage only \u2014 vLLM reads /data/merged\
+    \ off the PVC, not MLflow ----\n    mlflow.log_param('merged_model_path', '/data/merged')\n\
+    \    mlflow.set_tag('served_by', 'vllm-mlops')\n    print('DONE run_id', run.info.run_id)\r\
+    \n"
+kind: ConfigMap
+metadata:
+  name: finetune-scripts
+  namespace: suse-private-ai
